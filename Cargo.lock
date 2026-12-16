@@ -342,6 +342,7 @@ version = "0.1.0"
 dependencies = [
  "bevy_ecs",
  "glam",
+ "gx-texture",
  "jpeg-decoder",
  "nod",
 ]
@@ -612,6 +613,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "37bfe73dc8ec21f54d181e5a60554327ec3f1c600c455a75ccbfc65d2106a6c4"
 dependencies = [
  "serde_core",
+]
+
+[[package]]
+name = "gx-texture"
+version = "0.3.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f6ce7fd15b5b42483de791118a6452b696e7963d84ab45b9b6acde7f809e8e1c"
+dependencies = [
+ "thiserror 2.0.21",
 ]
 
 [[package]]
