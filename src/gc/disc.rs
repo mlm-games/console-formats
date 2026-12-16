@@ -51,9 +51,8 @@ use std::sync::{Arc, Mutex};
 use nod::{PartitionBase, PartitionKind};
 
 /// The web build's wasm memory ceiling. `.cargo/config.toml` hands this number to the linker as
-/// `--max-memory`, which the threaded build must declare: a shared memory needs a maximum, and
-/// wasm32 cannot address beyond 4 GiB. `u64` because the ceiling itself does not fit wasm32's
-/// `usize`; `tests/disc.rs` keeps the two in step.
+/// `--max-memory`; wasm32 cannot address beyond 4 GiB. `u64` because the ceiling itself does not
+/// fit wasm32's `usize`.
 pub const WASM_MEMORY_CEILING: u64 = 4 << 30;
 
 /// Room the session keeps inside that ceiling for the assets it decodes out of the image, so a
