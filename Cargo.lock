@@ -176,7 +176,7 @@ dependencies = [
  "downcast-rs",
  "erased-serde",
  "foldhash",
- "glam",
+ "glam 0.33.12",
  "indexmap",
  "serde",
  "smallvec",
@@ -341,7 +341,7 @@ name = "console-formats"
 version = "0.1.1"
 dependencies = [
  "bevy_ecs",
- "glam",
+ "glam 0.34.3",
  "gx-texture",
  "jpeg-decoder",
  "nod",
@@ -614,6 +614,12 @@ checksum = "37bfe73dc8ec21f54d181e5a60554327ec3f1c600c455a75ccbfc65d2106a6c4"
 dependencies = [
  "serde_core",
 ]
+
+[[package]]
+name = "glam"
+version = "0.34.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "627003914c6057c9c8f0832ee4f870b5a4f599d0cfa83f4072675114860cd0ff"
 
 [[package]]
 name = "gx-texture"

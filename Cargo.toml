@@ -19,7 +19,7 @@ ecs = ["dep:bevy_ecs"]
 [dependencies]
 bevy_ecs = { version = "0.20", optional = true }
 gx-texture = "0.3"
-glam = "0.33"
+glam = "0.34"
 jpeg-decoder = "0.3"
 nod = { version = "1.4", default-features = false, features = ["compress-zstd"] }
 
