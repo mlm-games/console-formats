@@ -4,7 +4,7 @@
 name = "console-formats"
 version = "0.1.0"
 edition = "2024"
-rust-version = "1.98"
+rust-version = "1.96"
 description = "Readers for console game formats, organised by platform (gc = GameCube first)"
 license = "MPL-2.0"
 repository = "https://github.com/mlm-games/console-formats"
