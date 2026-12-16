@@ -252,7 +252,7 @@ fn attr_kind(attr: u8, vcd_lo: u32, vcd_hi: u32) -> u8 {
 
 /// Bytes one component takes. `GXCompType` values only: the `GXColorType`
 /// numbering overlaps them, so a colour must not come through here.
-pub(crate) fn component_size(kind: u32) -> u16 {
+pub fn component_size(kind: u32) -> u16 {
     match kind {
         GX_U8 | GX_S8 => 1,
         GX_U16 | GX_S16 => 2,

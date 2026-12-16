@@ -12,11 +12,17 @@ pub fn format_from_gx(value: u32) -> Result<TextureFormat, gx_texture::Unsupport
     TextureFormat::from_gx(value)
 }
 
-pub fn palette_format_from_gx(value: u32) -> Result<PaletteFormat, gx_texture::UnsupportedPaletteFormat> {
+pub fn palette_format_from_gx(
+    value: u32,
+) -> Result<PaletteFormat, gx_texture::UnsupportedPaletteFormat> {
     PaletteFormat::from_gx(value)
 }
 
-pub fn decode_palette(raw: &[u8], format: PaletteFormat, count: u16) -> Result<Vec<[u8; 4]>, DecodeError> {
+pub fn decode_palette(
+    raw: &[u8],
+    format: PaletteFormat,
+    count: u16,
+) -> Result<Vec<[u8; 4]>, DecodeError> {
     gx_texture::decode_palette(raw, format, count)
 }
 
@@ -38,7 +44,9 @@ pub fn decode_with_palette_raw(
     palette_raw: Option<(&[u8], PaletteFormat, u16)>,
 ) -> Result<Vec<u8>, DecodeError> {
     let palette = palette_raw
-        .map(|(bytes, palette_format, count)| gx_texture::decode_palette(bytes, palette_format, count))
+        .map(|(bytes, palette_format, count)| {
+            gx_texture::decode_palette(bytes, palette_format, count)
+        })
         .transpose()?;
     gx_texture::decode(raw, width, height, format, palette.as_deref())
 }
@@ -58,7 +66,9 @@ mod tests {
 
     #[test]
     fn rgb565_round_trip() {
-        let rgba: Vec<u8> = (0..16).flat_map(|i| [i * 16, 128, 255 - i * 16, 255]).collect();
+        let rgba: Vec<u8> = (0..16)
+            .flat_map(|i| [i * 16, 128, 255 - i * 16, 255])
+            .collect();
         let encoded = encode(&rgba, 4, 4, TextureFormat::Rgb565).unwrap();
         let decoded = decode(&encoded, 4, 4, TextureFormat::Rgb565, None).unwrap();
         assert_eq!(decoded.len(), rgba.len());
