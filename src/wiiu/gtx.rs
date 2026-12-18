@@ -95,11 +95,14 @@ impl<'a> Gtx<'a> {
                 bytes::be32_at(src, cursor + 0x10).ok_or(GtxError::Truncated { at: cursor })?;
             let data_len = bytes::be32_at(src, cursor + 0x14)
                 .ok_or(GtxError::Truncated { at: cursor })? as usize;
-            let data =
-                bytes::slice_at(src, cursor + block_len, data_len).ok_or(GtxError::BadBlock {
-                    at: cursor,
-                    detail: "block data past the end",
-                })?;
+            let data_at = cursor.checked_add(block_len).ok_or(GtxError::BadBlock {
+                at: cursor,
+                detail: "block size overflow",
+            })?;
+            let data = bytes::slice_at(src, data_at, data_len).ok_or(GtxError::BadBlock {
+                at: cursor,
+                detail: "block data past the end",
+            })?;
             match kind {
                 BLOCK_TEXTURE => {
                     texture =
