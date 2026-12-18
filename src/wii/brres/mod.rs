@@ -6,6 +6,7 @@
 //! groups of 0x10-byte entries in a binary search tree. Entry names live in a string table at
 //! the end of the file, each string length-prefixed 4 bytes before its bytes.
 
+pub mod mdl0;
 pub mod tex0;
 
 use crate::common::bytes;
@@ -75,9 +76,37 @@ pub struct Brres<'a> {
     folders: Vec<Folder<'a>>,
 }
 
-struct RawEntry<'a> {
-    name: &'a str,
-    data_at: usize,
+#[derive(Debug, Clone, Copy)]
+pub struct GroupEntry<'a> {
+    pub name: &'a str,
+    pub data_at: usize,
+}
+
+#[derive(Debug)]
+pub struct Group<'a> {
+    pub at: usize,
+    entries: Vec<GroupEntry<'a>>,
+}
+
+impl<'a> Group<'a> {
+    pub fn entries(&self) -> impl Iterator<Item = GroupEntry<'a>> + '_ {
+        self.entries.iter().copied()
+    }
+
+    pub fn entry(&self, name: &str) -> Option<GroupEntry<'a>> {
+        self.entries
+            .iter()
+            .copied()
+            .find(|entry| entry.name == name)
+    }
+
+    pub fn len(&self) -> usize {
+        self.entries.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
 }
 
 fn u16_at(src: &[u8], at: usize, big: bool) -> Option<u16> {
@@ -96,74 +125,77 @@ fn u32_at(src: &[u8], at: usize, big: bool) -> Option<u32> {
     }
 }
 
-fn parse_group<'a>(src: &'a [u8], at: usize, big: bool) -> Result<Vec<RawEntry<'a>>, BrresError> {
-    let size = u32_at(src, at, big).ok_or(BrresError::Truncated { at })? as usize;
-    let count = u32_at(src, at + 4, big).ok_or(BrresError::Truncated { at })? as usize;
-    let table_len = count
-        .checked_add(1)
-        .and_then(|entries| entries.checked_mul(ENTRY_LEN))
-        .and_then(|table| table.checked_add(GROUP_HEADER_LEN))
-        .ok_or(BrresError::BadGroup {
-            at,
-            detail: "entry table overflow",
-        })?;
-    if size < table_len || at.checked_add(size).map(|end| end > src.len()) != Some(false) {
-        return Err(BrresError::BadGroup {
-            at,
-            detail: "group size out of range",
-        });
-    }
-    let mut entries = Vec::with_capacity(count);
-    for index in 1..=count {
-        let entry_at = at + GROUP_HEADER_LEN + index * ENTRY_LEN;
-        let left = usize::from(
-            u16_at(src, entry_at + 4, big).ok_or(BrresError::Truncated { at: entry_at })?,
-        );
-        let right = usize::from(
-            u16_at(src, entry_at + 6, big).ok_or(BrresError::Truncated { at: entry_at })?,
-        );
-        if left > count || right > count {
-            return Err(BrresError::BadEntry {
-                index,
-                detail: "tree index out of range",
+impl<'a> Group<'a> {
+    pub fn parse(src: &'a [u8], at: usize, big: bool) -> Result<Self, BrresError> {
+        let size = u32_at(src, at, big).ok_or(BrresError::Truncated { at })? as usize;
+        let count = u32_at(src, at + 4, big).ok_or(BrresError::Truncated { at })? as usize;
+        let table_len = count
+            .checked_add(1)
+            .and_then(|entries| entries.checked_mul(ENTRY_LEN))
+            .and_then(|table| table.checked_add(GROUP_HEADER_LEN))
+            .ok_or(BrresError::BadGroup {
+                at,
+                detail: "entry table overflow",
+            })?;
+        if size < table_len || at.checked_add(size).map(|end| end > src.len()) != Some(false) {
+            return Err(BrresError::BadGroup {
+                at,
+                detail: "group size out of range",
             });
         }
-        let name_ptr =
-            u32_at(src, entry_at + 8, big).ok_or(BrresError::Truncated { at: entry_at })? as usize;
-        let data_ptr =
-            u32_at(src, entry_at + 12, big).ok_or(BrresError::Truncated { at: entry_at })? as usize;
-        let name_at = at.checked_add(name_ptr).ok_or(BrresError::BadEntry {
-            index,
-            detail: "name pointer overflow",
-        })?;
-        let data_at = at.checked_add(data_ptr).ok_or(BrresError::BadEntry {
-            index,
-            detail: "data pointer overflow",
-        })?;
-        if data_at >= src.len() {
-            return Err(BrresError::BadEntry {
+        let mut entries = Vec::with_capacity(count);
+        for index in 1..=count {
+            let entry_at = at + GROUP_HEADER_LEN + index * ENTRY_LEN;
+            let left = usize::from(
+                u16_at(src, entry_at + 4, big).ok_or(BrresError::Truncated { at: entry_at })?,
+            );
+            let right = usize::from(
+                u16_at(src, entry_at + 6, big).ok_or(BrresError::Truncated { at: entry_at })?,
+            );
+            if left > count || right > count {
+                return Err(BrresError::BadEntry {
+                    index,
+                    detail: "tree index out of range",
+                });
+            }
+            let name_ptr = u32_at(src, entry_at + 8, big)
+                .ok_or(BrresError::Truncated { at: entry_at })? as usize;
+            let data_ptr = u32_at(src, entry_at + 12, big)
+                .ok_or(BrresError::Truncated { at: entry_at })? as usize;
+            let name_at = at.checked_add(name_ptr).ok_or(BrresError::BadEntry {
                 index,
-                detail: "data pointer out of range",
-            });
-        }
-        let name_len = name_at
-            .checked_sub(4)
-            .and_then(|length_at| u32_at(src, length_at, big))
-            .ok_or(BrresError::BadName {
+                detail: "name pointer overflow",
+            })?;
+            let data_at = at.checked_add(data_ptr).ok_or(BrresError::BadEntry {
+                index,
+                detail: "data pointer overflow",
+            })?;
+            if data_at >= src.len() {
+                return Err(BrresError::BadEntry {
+                    index,
+                    detail: "data pointer out of range",
+                });
+            }
+            let name_len = name_at
+                .checked_sub(4)
+                .and_then(|length_at| u32_at(src, length_at, big))
+                .ok_or(BrresError::BadName {
+                    at: name_at,
+                    detail: "name length out of range",
+                })? as usize;
+            let name_bytes =
+                bytes::slice_at(src, name_at, name_len).ok_or(BrresError::BadName {
+                    at: name_at,
+                    detail: "name out of range",
+                })?;
+            let name = std::str::from_utf8(name_bytes).map_err(|_| BrresError::BadName {
                 at: name_at,
-                detail: "name length out of range",
-            })? as usize;
-        let name_bytes = bytes::slice_at(src, name_at, name_len).ok_or(BrresError::BadName {
-            at: name_at,
-            detail: "name out of range",
-        })?;
-        let name = std::str::from_utf8(name_bytes).map_err(|_| BrresError::BadName {
-            at: name_at,
-            detail: "name is not utf-8",
-        })?;
-        entries.push(RawEntry { name, data_at });
+                detail: "name is not utf-8",
+            })?;
+            entries.push(GroupEntry { name, data_at });
+        }
+        Ok(Self { at, entries })
     }
-    Ok(entries)
 }
 
 impl<'a> Brres<'a> {
@@ -196,12 +228,12 @@ impl<'a> Brres<'a> {
                 detail: "root section missing",
             });
         }
-        let root_entries = parse_group(src, group_at, big)?;
-        let mut folders = Vec::with_capacity(root_entries.len());
-        for entry in root_entries {
-            let folder_entries = parse_group(src, entry.data_at, big)?;
-            let sections = folder_entries
-                .into_iter()
+        let root_group = Group::parse(src, group_at, big)?;
+        let mut folders = Vec::with_capacity(root_group.len());
+        for entry in root_group.entries() {
+            let folder_group = Group::parse(src, entry.data_at, big)?;
+            let sections = folder_group
+                .entries()
                 .map(|section| Section {
                     name: section.name,
                     data: &src[section.data_at..],
