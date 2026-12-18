@@ -8,3 +8,5 @@ pub mod bfstm;
 pub mod gtx;
 pub mod gx2;
 pub mod wfs;
+pub mod wud;
+pub mod wux;

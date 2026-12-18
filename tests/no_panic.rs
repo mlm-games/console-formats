@@ -7,8 +7,16 @@ use console_formats::wii::{
     tpl::Tpl,
 };
 use console_formats::wiiu::{
-    bffnt::Bffnt, bflim::Bflim, bflyt::Bflyt, bfres::Bfres, bfstm::Bfstm, gtx::Gtx,
-    gx2::TextureDescriptor, wfs::Wfs,
+    bffnt::Bffnt,
+    bflim::Bflim,
+    bflyt::Bflyt,
+    bfres::Bfres,
+    bfstm::Bfstm,
+    gtx::Gtx,
+    gx2::TextureDescriptor,
+    wfs::Wfs,
+    wud::{DiscHeader, Fst, PartitionTable},
+    wux::Wux,
 };
 
 fn next(state: &mut u64) -> u64 {
@@ -51,6 +59,10 @@ fn feed(data: &[u8]) {
     let _ = Gtx::parse(data);
     let _ = TextureDescriptor::parse(data, 0);
     let _ = Wfs::parse(data);
+    let _ = DiscHeader::parse(data);
+    let _ = PartitionTable::parse(data);
+    let _ = Fst::parse(data);
+    let _ = Wux::parse(data);
 }
 
 #[test]
@@ -64,9 +76,9 @@ fn parsers_never_panic_on_arbitrary_bytes() {
         }
         feed(&data);
     }
-    let magics: [&[u8; 4]; 16] = [
+    let magics: [&[u8; 4]; 18] = [
         b"Yaz0", b"SARC", b"AAMP", b"bres", b"RSTM", b"FFNT", b"FLIM", b"FLYT", b"FRES", b"FSTM",
-        b"Gfx2", b"IVFC", b"NCSD", b"NCCH", b"TEX0", b"EXFS",
+        b"Gfx2", b"IVFC", b"NCSD", b"NCCH", b"TEX0", b"EXFS", b"WUX0", b"FST\0",
     ];
     for magic in magics {
         let mut data = magic.to_vec();
