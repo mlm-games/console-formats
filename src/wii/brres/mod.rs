@@ -320,9 +320,9 @@ mod tests {
     fn fixture() -> Vec<u8> {
         let root_at = 0x10_usize;
         let root_group = 0x18_usize;
-        let folder_name = 0x40_usize;
+        let folder_name = 0x44_usize;
         let folder_group = 0x48_usize;
-        let section_name = 0x70_usize;
+        let section_name = 0x74_usize;
         let section_data = 0x78_usize;
         let payload = b"TEX0payload!";
         let mut out = Vec::new();

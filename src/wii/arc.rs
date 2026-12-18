@@ -215,7 +215,17 @@ impl<'a> U8<'a> {
             } else {
                 index + 1
             };
-            for child in (index + 1..end).rev() {
+            let mut children = Vec::new();
+            let mut child = index + 1;
+            while child < end {
+                children.push(child);
+                child = if self.nodes[child].dir {
+                    self.nodes[child].size_or_end as usize
+                } else {
+                    child + 1
+                };
+            }
+            for child in children.into_iter().rev() {
                 stack.push((child, path.clone()));
             }
         }

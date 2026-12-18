@@ -1,5 +1,6 @@
 //! Wii U formats.
 
+pub mod bffnt;
 pub mod bflyt;
 pub mod bfres;
 pub mod bfstm;
