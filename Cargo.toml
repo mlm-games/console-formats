@@ -2,7 +2,7 @@
 
 [package]
 name = "console-formats"
-version = "0.1.2"
+version = "0.1.3"
 edition = "2024"
 rust-version = "1.96"
 description = "Readers for console game formats, organised by platform (gc = GameCube first)"
