@@ -14,7 +14,7 @@ out-of-bounds read.
   movies (`movie`), BTI and GX textures (`bti`, `texture`), and the Dolphin
   FIFO `.dff` container (`dff`).
 - `n64/` — Nintendo 64: the ROM header and its three dump byte orders
-  (`rom`).
+  (`rom`), and the RDP texture formats expanded to RGBA8 (`tex`).
 - `wii/` — Wii: the U8 archive (`arc`), TPL textures (`tpl`), BRRES
   resources with their index groups and TEX0 textures (`brres`), and BRSTM
   streamed audio (`brstm`).

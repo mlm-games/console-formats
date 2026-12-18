@@ -4,7 +4,8 @@
 //! as data: [`ctr`] is the 3DS (NCSD/NCCH containers), [`gc`] is GameCube
 //! (disc/FST, RARC/Yaz0 archives, J3D animation chunks, J2D panes, DZS stage
 //! tables, THP movies, BTI/GX textures, and the Dolphin FIFO `.dff` container),
-//! [`n64`] is Nintendo 64 (ROM header and byte orders), [`wii`] is Wii,
+//! [`n64`] is Nintendo 64 (ROM header and byte orders, RDP texture formats),
+//! [`wii`] is Wii,
 //! [`wiiu`] is Wii U (WUD/WUX disc images, NW4F layout files, GX2 textures),
 //! and [`common`] holds what more than one family ships (Yaz0/Yay0, SARC,
 //! AAMP, the NW4F resource header).

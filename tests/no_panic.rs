@@ -1,6 +1,6 @@
 use console_formats::common::{aamp::Aamp, nw4f::ResourceFile, sarc::Sarc, yay0, yaz0};
 use console_formats::ctr::{cia::Cia, exefs::Exefs, ncch::Ncch, ncsd::Ncsd, romfs::RomFs};
-use console_formats::n64::rom::RomHeader;
+use console_formats::n64::{rom::RomHeader, tex};
 use console_formats::wii::{
     arc::U8,
     brres::{Brres, mdl0::Mdl0, tex0::Tex0},
@@ -46,6 +46,7 @@ fn feed(data: &[u8]) {
     let _ = Ncsd::parse(data);
     let _ = RomFs::parse(data);
     let _ = RomHeader::parse(data);
+    let _ = tex::decode(tex::TexFmt::Rgba16, 8, 8, data, &[]);
     let _ = U8::parse(data);
     let _ = Brres::parse(data);
     let _ = Mdl0::parse(data, true);
