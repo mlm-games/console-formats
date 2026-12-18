@@ -182,15 +182,17 @@ impl<'a> Dsp<'a> {
         if self.channels.len() == 1 {
             return self.data.get(..byte_count).map(|data| data.to_vec());
         }
+        let padded = byte_count.checked_add(7)? & !7;
         let mut out = Vec::with_capacity(byte_count);
         let mut at = 0;
-        let mut remaining = byte_count;
+        let mut remaining = padded;
         while remaining > 0 {
             let len = remaining.min(self.interleave);
             for index in 0..self.channels.len() {
                 let block = self.data.get(at..at + len)?;
                 if index == channel {
-                    out.extend_from_slice(block);
+                    let take = (byte_count - out.len()).min(len);
+                    out.extend_from_slice(&block[..take]);
                 }
                 at += len;
             }
@@ -231,11 +233,22 @@ fn samples_to_bytes(samples: u32) -> Option<usize> {
 mod tests {
     use super::*;
 
-    fn fixture(channels: u16, frames_per_interleave: u16, frames: &[&[u8]]) -> Vec<u8> {
+    fn fixture(
+        channels: u16,
+        frames_per_interleave: u16,
+        sample_count: u32,
+        frames: &[&[u8]],
+    ) -> Vec<u8> {
         let channel_count = channels.max(1) as usize;
         let mut out = vec![0_u8; HEADER_LEN * channel_count];
-        out[0..4].copy_from_slice(&14_u32.to_be_bytes());
-        out[4..8].copy_from_slice(&16_u32.to_be_bytes());
+        out[0..4].copy_from_slice(&sample_count.to_be_bytes());
+        let nibbles = sample_count / 14 * 16
+            + if sample_count % 14 == 0 {
+                0
+            } else {
+                sample_count % 14 + 2
+            };
+        out[4..8].copy_from_slice(&nibbles.to_be_bytes());
         out[8..12].copy_from_slice(&32000_u32.to_be_bytes());
         for channel in 0..channel_count {
             let at = channel * HEADER_LEN;
@@ -255,7 +268,7 @@ mod tests {
     #[test]
     fn decodes_a_mono_stream() {
         let frame = [0x00_u8, 0x11, 0, 0, 0, 0, 0, 0];
-        let bytes = fixture(1, 1, &[&frame[..]]);
+        let bytes = fixture(1, 1, 14, &[&frame[..]]);
         let dsp = Dsp::parse(&bytes).unwrap();
         assert_eq!(dsp.sample_count, 14);
         assert_eq!(dsp.nibble_count, 16);
@@ -272,7 +285,7 @@ mod tests {
     fn splits_interleaved_channels() {
         let first = [0x00_u8, 0x11, 0, 0, 0, 0, 0, 0];
         let second = [0x00_u8, 0x22, 0, 0, 0, 0, 0, 0];
-        let bytes = fixture(2, 1, &[&first[..], &second[..]]);
+        let bytes = fixture(2, 1, 14, &[&first[..], &second[..]]);
         let dsp = Dsp::parse(&bytes).unwrap();
         assert_eq!(dsp.channel_data(0).unwrap(), first);
         assert_eq!(dsp.channel_data(1).unwrap(), second);
@@ -283,14 +296,30 @@ mod tests {
     }
 
     #[test]
+    fn splits_padded_interleaved_channels() {
+        let rounds = [[0x01_u8; 8], [0x02; 8], [0x03; 8], [0x04; 8]];
+        let frames: Vec<&[u8]> = rounds.iter().map(|block| &block[..]).collect();
+        let bytes = fixture(2, 1, 20, &frames);
+        let dsp = Dsp::parse(&bytes).unwrap();
+        assert_eq!(
+            dsp.channel_data(0).unwrap(),
+            [1, 1, 1, 1, 1, 1, 1, 1, 3, 3, 3, 3]
+        );
+        assert_eq!(
+            dsp.channel_data(1).unwrap(),
+            [2, 2, 2, 2, 2, 2, 2, 2, 4, 4, 4, 4]
+        );
+    }
+
+    #[test]
     fn malformed_files_are_errors() {
         assert!(matches!(Dsp::parse(&[]), Err(DspError::Truncated { .. })));
-        let bytes = fixture(1, 1, &[]);
+        let bytes = fixture(1, 1, 14, &[]);
         assert!(matches!(
             Dsp::parse(&bytes[..0x40]),
             Err(DspError::Truncated { .. })
         ));
-        let bytes = fixture(2, 0, &[]);
+        let bytes = fixture(2, 0, 14, &[]);
         assert!(matches!(
             Dsp::parse(&bytes),
             Err(DspError::BadHeader { .. })
