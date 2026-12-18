@@ -2,7 +2,7 @@ use console_formats::common::{aamp::Aamp, nw4f::ResourceFile, sarc::Sarc, yaz0};
 use console_formats::ctr::{cia::Cia, exefs::Exefs, ncch::Ncch, ncsd::Ncsd, romfs::RomFs};
 use console_formats::wii::{
     arc::U8,
-    brres::{Brres, tex0::Tex0},
+    brres::{Brres, mdl0::Mdl0, tex0::Tex0},
     brstm::Brstm,
     tpl::Tpl,
 };
@@ -37,6 +37,8 @@ fn feed(data: &[u8]) {
     let _ = RomFs::parse(data);
     let _ = U8::parse(data);
     let _ = Brres::parse(data);
+    let _ = Mdl0::parse(data, true);
+    let _ = Mdl0::parse(data, false);
     let _ = Tex0::parse(data, true);
     let _ = Tex0::parse(data, false);
     let _ = Brstm::parse(data);
