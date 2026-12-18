@@ -11,8 +11,9 @@ out-of-bounds read.
   tables (`j3d`), J2D pane layouts (`j2d`), DZS stage tables (`dzs`), THP
   movies (`movie`), BTI and GX textures (`bti`, `texture`), and the Dolphin
   FIFO `.dff` container (`dff`).
-- `wii/` — Wii: the U8 archive (`arc`), TPL textures (`tpl`), and BRRES
-  resources with their index groups and TEX0 textures (`brres`).
+- `wii/` — Wii: the U8 archive (`arc`), TPL textures (`tpl`), BRRES
+  resources with their index groups and TEX0 textures (`brres`), and BRSTM
+  streamed audio (`brstm`).
 - `wiiu/` — Wii U: BFFNT fonts (`bffnt`), BFLIM textures (`bflim`), NW4F
   layout files (`bflyt`), the BFRES index groups and embedded files (`bfres`),
   BFSTM streamed audio (`bfstm`), GTX textures over the GX2 descriptor (`gtx`,
