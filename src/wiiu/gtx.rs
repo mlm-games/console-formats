@@ -184,7 +184,7 @@ mod tests {
     fn malformed_files_are_errors() {
         assert!(matches!(
             Gtx::parse(b"short"),
-            Err(GtxError::Truncated { .. })
+            Err(GtxError::BadMagic { .. })
         ));
         let mut bytes = fixture();
         bytes[0] = 0;

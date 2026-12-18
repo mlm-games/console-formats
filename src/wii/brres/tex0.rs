@@ -27,8 +27,8 @@ pub struct Tex0<'a> {
 }
 
 impl<'a> Tex0<'a> {
-    pub fn parse(section: &'a [u8]) -> Result<Self, BrresError> {
-        let subfile = Subfile::parse(section)?;
+    pub fn parse(section: &'a [u8], big: bool) -> Result<Self, BrresError> {
+        let subfile = Subfile::parse(section, big)?;
         if subfile.magic != MAGIC {
             return Err(BrresError::BadMagic {
                 actual: subfile.magic,
@@ -130,7 +130,7 @@ mod tests {
     #[test]
     fn rgba8_section_decodes() {
         let bytes = fixture();
-        let tex = Tex0::parse(&bytes).unwrap();
+        let tex = Tex0::parse(&bytes, true).unwrap();
         assert_eq!((tex.width, tex.height), (4, 4));
         assert_eq!(tex.format, 6);
         assert!(!tex.ci);
@@ -140,17 +140,17 @@ mod tests {
 
     #[test]
     fn malformed_sections_are_errors() {
-        assert!(Tex0::parse(b"TEX0").is_err());
+        assert!(Tex0::parse(b"TEX0", true).is_err());
         let mut bytes = fixture();
         bytes[3] = b'X';
         assert!(matches!(
-            Tex0::parse(&bytes),
+            Tex0::parse(&bytes, true),
             Err(BrresError::BadMagic { .. })
         ));
         let mut bytes = fixture();
         bytes[0x10..0x14].copy_from_slice(&0xFFFF_u32.to_be_bytes());
         assert!(matches!(
-            Tex0::parse(&bytes),
+            Tex0::parse(&bytes, true),
             Err(BrresError::Truncated { .. })
         ));
     }

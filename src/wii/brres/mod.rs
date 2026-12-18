@@ -254,10 +254,9 @@ pub struct Subfile<'a> {
 }
 
 impl<'a> Subfile<'a> {
-    pub fn parse(data: &'a [u8]) -> Result<Self, BrresError> {
+    pub fn parse(data: &'a [u8], big: bool) -> Result<Self, BrresError> {
         let magic = data.get(..4).ok_or(BrresError::Truncated { at: 0 })?;
         let magic = [magic[0], magic[1], magic[2], magic[3]];
-        let big = data.get(4..6) == Some(&[0xFE, 0xFF][..]);
         let size = u32_at(data, 4, big).ok_or(BrresError::Truncated { at: 4 })?;
         let version = u32_at(data, 8, big).ok_or(BrresError::Truncated { at: 8 })?;
         let outer = u32_at(data, 0xC, big).ok_or(BrresError::Truncated { at: 0xC })? as i32;
@@ -344,6 +343,7 @@ mod tests {
         );
         put_u32(&mut out, 2);
         out.extend_from_slice(b"3d");
+        out.resize(folder_group, 0);
         put_u32(&mut out, 0x28);
         put_u32(&mut out, 1);
         entry(&mut out, 0, 0);
@@ -352,6 +352,7 @@ mod tests {
             (section_name - folder_group) as u32,
             (section_data - folder_group) as u32,
         );
+        out.resize(section_name, 0);
         put_u32(&mut out, 4);
         out.extend_from_slice(b"TEX0");
         out.extend_from_slice(payload);

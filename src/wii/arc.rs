@@ -291,7 +291,7 @@ mod tests {
         out.extend_from_slice(&(data_at as u32).to_be_bytes());
         out.resize(root_at, 0);
         // root: name "", parent itself, spans all nodes
-        out.extend_from_slice(&0_u32.to_be_bytes());
+        out.extend_from_slice(&0x0100_0000_u32.to_be_bytes());
         out.extend_from_slice(&0_u32.to_be_bytes());
         out.extend_from_slice(&(count as u32).to_be_bytes());
         // a.bin at data 0, 2 bytes

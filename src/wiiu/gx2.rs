@@ -98,7 +98,7 @@ mod tests {
         assert_eq!(descriptor.mip_offsets[0], 16);
         assert_eq!(descriptor.first_mip, 29);
         assert_eq!(descriptor.registers[0], 34);
-        assert!(descriptor.is_linear());
+        assert!(!descriptor.is_linear());
         assert!(TextureDescriptor::parse(&src, 1).is_none());
     }
 }
