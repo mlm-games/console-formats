@@ -19,6 +19,7 @@ const NAME_OFFSET_AT: usize = SECTION_TABLE_AT + SECTION_COUNT * 4;
 const HEADER_AT: usize = NAME_OFFSET_AT + 4;
 const HEADER_LEN: usize = 0x40;
 
+pub const SECTION_BONES: usize = 1;
 pub const SECTION_VERTICES: usize = 2;
 pub const SECTION_NORMALS: usize = 3;
 pub const SECTION_COLORS: usize = 4;
@@ -49,6 +50,24 @@ pub struct VertexBuffer<'a> {
     pub stride: u8,
     pub count: u16,
     data: &'a [u8],
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct Bone<'a> {
+    pub name: &'a str,
+    pub index: u32,
+    pub id: u32,
+    pub flags: u32,
+    pub scale: [f32; 3],
+    pub rotation: [f32; 3],
+    pub translation: [f32; 3],
+    pub bounding_min: [f32; 3],
+    pub bounding_max: [f32; 3],
+    pub parent: i32,
+    pub first_child: i32,
+    pub next_sibling: i32,
+    pub previous_sibling: i32,
+    pub user_data: i32,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -170,6 +189,19 @@ impl<'a> Mdl0<'a> {
         Ok(out)
     }
 
+    /// The bones of section 1, in index-group order.
+    pub fn bones(&self) -> Result<Vec<Bone<'a>>, BrresError> {
+        let group = self.section(SECTION_BONES).ok_or(BrresError::BadHeader {
+            at: SECTION_TABLE_AT,
+            detail: "bone section is empty",
+        })?;
+        let mut out = Vec::with_capacity(group.len());
+        for entry in group.entries() {
+            out.push(Bone::parse(self.src, entry.data_at, self.big, entry.name)?);
+        }
+        Ok(out)
+    }
+
     /// The objects (polygons) of section 10: buffer group indices, counts and GX code offsets.
     pub fn objects(&self) -> Result<Vec<Object<'a>>, BrresError> {
         let group = self.section(SECTION_OBJECTS).ok_or(BrresError::BadHeader {
@@ -186,6 +218,44 @@ impl<'a> Mdl0<'a> {
             )?);
         }
         Ok(out)
+    }
+}
+
+impl<'a> Bone<'a> {
+    fn parse(src: &'a [u8], at: usize, big: bool, name: &'a str) -> Result<Self, BrresError> {
+        let header = bytes::slice_at(src, at, 0xD0).ok_or(BrresError::Truncated { at })?;
+        let word = |offset: usize| -> Result<u32, BrresError> {
+            let value = if big {
+                bytes::be32_at(header, offset)
+            } else {
+                bytes::le32_at(header, offset)
+            };
+            value.ok_or(BrresError::Truncated { at })
+        };
+        let floats = |offset: usize| -> Result<[f32; 3], BrresError> {
+            let mut values = [0.0; 3];
+            for (index, value) in values.iter_mut().enumerate() {
+                let at = offset + index * 4;
+                *value = f32_at(header, at, big)?;
+            }
+            Ok(values)
+        };
+        Ok(Self {
+            name,
+            index: word(0x0C)?,
+            id: word(0x10)?,
+            flags: word(0x14)?,
+            scale: floats(0x20)?,
+            rotation: floats(0x2C)?,
+            translation: floats(0x38)?,
+            bounding_min: floats(0x44)?,
+            bounding_max: floats(0x50)?,
+            parent: word(0x5C)? as i32,
+            first_child: word(0x60)? as i32,
+            next_sibling: word(0x64)? as i32,
+            previous_sibling: word(0x68)? as i32,
+            user_data: word(0x6C)? as i32,
+        })
     }
 }
 
@@ -393,7 +463,7 @@ mod tests {
         let name_at = 0xBC_usize;
         let buffer_at = 0xE0_usize;
         let data_at = 0x120_usize;
-        let size = 0x200;
+        let size = 0x340;
         let mut out = vec![0_u8; size];
         out[0..4].copy_from_slice(&MAGIC);
         put32(&mut out, 4, size as u32);
@@ -456,6 +526,33 @@ mod tests {
             let slot = object_at + 0x50 + usize::from(index) * 2;
             out[slot..slot + 2].copy_from_slice(&(4 + index).to_be_bytes());
         }
+        let bone_group_at = 0x200_usize;
+        let bone_name_at = 0x22C_usize;
+        let bone_at = 0x240_usize;
+        put32(
+            &mut out,
+            SECTION_TABLE_AT + SECTION_BONES * 4,
+            bone_group_at as u32,
+        );
+        put32(&mut out, bone_group_at, 0x28);
+        put32(&mut out, bone_group_at + 4, 1);
+        let entry = bone_group_at + 8 + 16;
+        put32(&mut out, entry + 8, (bone_name_at - bone_group_at) as u32);
+        put32(&mut out, entry + 12, (bone_at - bone_group_at) as u32);
+        put32(&mut out, bone_name_at - 4, 4);
+        out[bone_name_at..bone_name_at + 4].copy_from_slice(b"bone");
+        put32(&mut out, bone_at, 0xD0);
+        put32(&mut out, bone_at + 0x0C, 2);
+        put32(&mut out, bone_at + 0x10, 5);
+        put32(&mut out, bone_at + 0x14, 0x11);
+        for (index, value) in [1.0_f32, 2.0, 3.0, 4.0, 5.0, 6.0].iter().enumerate() {
+            let slot = bone_at + 0x20 + index * 4;
+            out[slot..slot + 4].copy_from_slice(&value.to_be_bytes());
+        }
+        put32(&mut out, bone_at + 0x5C, 0xFFFF_FFFF);
+        put32(&mut out, bone_at + 0x60, 8);
+        put32(&mut out, bone_at + 0x64, 9);
+        put32(&mut out, bone_at + 0x68, 0xFFFF_FFFF);
         out
     }
 
@@ -466,7 +563,7 @@ mod tests {
         assert_eq!(mdl0.vertex_count, 2);
         assert_eq!(mdl0.face_count, 1);
         assert_eq!(mdl0.matrices_count, 1);
-        assert_eq!(mdl0.sections().count(), 2);
+        assert_eq!(mdl0.sections().count(), 3);
         let buffers = mdl0.buffers(SECTION_VERTICES).unwrap();
         assert_eq!(buffers.len(), 1);
         let buffer = &buffers[0];
@@ -487,6 +584,19 @@ mod tests {
         assert_eq!(object.vertex_declaration_at, 0x1E0);
         assert_eq!(object.vertex_data_at, 0x1EC);
         assert_eq!(object.bone_table_at, None);
+        let bones = mdl0.bones().unwrap();
+        assert_eq!(bones.len(), 1);
+        let bone = bones[0];
+        assert_eq!(bone.name, "bone");
+        assert_eq!(bone.index, 2);
+        assert_eq!(bone.id, 5);
+        assert_eq!(bone.flags, 0x11);
+        assert_eq!(bone.scale, [1.0, 2.0, 3.0]);
+        assert_eq!(bone.rotation, [4.0, 5.0, 6.0]);
+        assert_eq!(bone.parent, -1);
+        assert_eq!(bone.first_child, 8);
+        assert_eq!(bone.next_sibling, 9);
+        assert_eq!(bone.previous_sibling, -1);
     }
 
     #[test]
