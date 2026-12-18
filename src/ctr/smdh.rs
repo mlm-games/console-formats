@@ -155,6 +155,50 @@ impl<'a> Smdh<'a> {
             icon_large: &src[ICONS_AT + SMALL_ICON_LEN..FILE_LEN],
         })
     }
+
+    /// The 24x24 icon as RGBA8, deswizzled from its 8x8 tiles.
+    pub fn icon_small_rgba(&self) -> Vec<u8> {
+        icon_rgba(self.icon_small, 24, 24)
+    }
+
+    /// The 48x48 icon as RGBA8, deswizzled from its 8x8 tiles.
+    pub fn icon_large_rgba(&self) -> Vec<u8> {
+        icon_rgba(self.icon_large, 48, 48)
+    }
+}
+
+/// The position of a texel within an 8x8 tile: 2x2 blocks in Morton order,
+/// x fastest inside a block.
+fn tile_index(x: usize, y: usize) -> usize {
+    (x & 1) | ((y & 1) << 1) | ((x & 2) << 1) | ((y & 2) << 2) | ((x & 4) << 2) | ((y & 4) << 3)
+}
+
+fn expand(value: u32, bits: u32) -> u8 {
+    ((value << (8 - bits)) | (value >> (bits * 2 - 8))) as u8
+}
+
+/// One RGB565 texel in the 3DS's little-endian word order.
+fn rgb565(texel: u16) -> [u8; 4] {
+    [
+        expand(u32::from(texel >> 11), 5),
+        expand(u32::from((texel >> 5) & 0x3F), 6),
+        expand(u32::from(texel & 0x1F), 5),
+        0xFF,
+    ]
+}
+
+fn icon_rgba(data: &[u8], width: usize, height: usize) -> Vec<u8> {
+    let tiles_x = width / 8;
+    let mut out = Vec::with_capacity(width * height * 4);
+    for y in 0..height {
+        for x in 0..width {
+            let tile = (y / 8) * tiles_x + x / 8;
+            let index = tile * 64 + tile_index(x % 8, y % 8);
+            let texel = u16::from_le_bytes([data[index * 2], data[index * 2 + 1]]);
+            out.extend_from_slice(&rgb565(texel));
+        }
+    }
+    out
 }
 
 fn utf16le(src: &[u8]) -> String {
@@ -221,6 +265,50 @@ mod tests {
         assert_eq!(smdh.icon_small[0], 0x11);
         assert_eq!(smdh.icon_large.len(), LARGE_ICON_LEN);
         assert_eq!(smdh.icon_large[0], 0x22);
+    }
+
+    #[test]
+    fn icon_tiles_are_morton_ordered() {
+        let expected = [
+            (0, 0),
+            (1, 0),
+            (0, 1),
+            (1, 1),
+            (2, 0),
+            (3, 0),
+            (2, 1),
+            (3, 1),
+            (0, 2),
+            (1, 2),
+            (0, 3),
+            (1, 3),
+            (2, 2),
+            (3, 2),
+            (2, 3),
+            (3, 3),
+            (4, 0),
+        ];
+        for (index, &(x, y)) in expected.iter().enumerate() {
+            assert_eq!(tile_index(x, y), index);
+        }
+    }
+
+    #[test]
+    fn icons_decode_to_rgba() {
+        let mut bytes = fixture();
+        for pair in bytes[ICONS_AT..ICONS_AT + SMALL_ICON_LEN].chunks_exact_mut(2) {
+            pair.copy_from_slice(&0xF800_u16.to_le_bytes());
+        }
+        for pair in bytes[ICONS_AT + SMALL_ICON_LEN..FILE_LEN].chunks_exact_mut(2) {
+            pair.copy_from_slice(&0x07E0_u16.to_le_bytes());
+        }
+        let smdh = Smdh::parse(&bytes).unwrap();
+        let small = smdh.icon_small_rgba();
+        assert_eq!(small.len(), 24 * 24 * 4);
+        assert!(small.chunks_exact(4).all(|px| px == &[255, 0, 0, 255][..]));
+        let large = smdh.icon_large_rgba();
+        assert_eq!(large.len(), 48 * 48 * 4);
+        assert!(large.chunks_exact(4).all(|px| px == &[0, 255, 0, 255][..]));
     }
 
     #[test]
