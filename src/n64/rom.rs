@@ -134,6 +134,13 @@ impl<'a> RomHeader<'a> {
             ipl3,
         })
     }
+
+    /// The IPL3 boot code in big-endian order.
+    pub fn normalized_ipl3(&self) -> Vec<u8> {
+        let mut out = self.ipl3.to_vec();
+        self.order.normalize(&mut out);
+        out
+    }
 }
 
 #[cfg(test)]
@@ -151,7 +158,9 @@ mod tests {
         out[0x20..0x29].copy_from_slice(b"TEST GAME");
         out[0x3B..0x3F].copy_from_slice(b"NTSE");
         out[0x3F] = 2;
-        out[0x40..].fill(0x99);
+        for (index, byte) in out[0x40..].iter_mut().enumerate() {
+            *byte = index as u8;
+        }
         out
     }
 
@@ -175,7 +184,8 @@ mod tests {
             assert_eq!(header.game_code, *b"NTSE");
             assert_eq!(header.version, 2);
             assert_eq!(header.ipl3.len(), IPL3_LEN);
-            assert!(header.ipl3.iter().all(|&byte| byte == 0x99));
+            let expected: Vec<u8> = (0..IPL3_LEN).map(|index| index as u8).collect();
+            assert_eq!(header.normalized_ipl3(), expected);
         }
     }
 
