@@ -156,7 +156,7 @@ impl<'a> Aifc<'a> {
         let version_at = 4 + pstring + (pstring & 1);
         let version =
             bytes::be16_at(data, version_at).ok_or(AifcError::Truncated { at: version_at })?;
-        if i16::from_be(version) != VERSION {
+        if version as i16 != VERSION {
             return Ok(());
         }
         let payload = data
@@ -174,8 +174,8 @@ impl<'a> Aifc<'a> {
     fn read_codes(&mut self, payload: &[u8]) -> Result<(), AifcError> {
         let order = bytes::be16_at(payload, 0).ok_or(AifcError::Truncated { at: 0 })?;
         let npredictors = bytes::be16_at(payload, 2).ok_or(AifcError::Truncated { at: 2 })?;
-        let order = i16::from_be(order);
-        let npredictors = i16::from_be(npredictors);
+        let order = order as i16;
+        let npredictors = npredictors as i16;
         if order <= 0 || npredictors <= 0 {
             return Err(AifcError::BadHeader {
                 at: 0,
@@ -207,7 +207,7 @@ impl<'a> Aifc<'a> {
 
     fn read_loops(&mut self, payload: &[u8]) -> Result<(), AifcError> {
         let nloops = bytes::be16_at(payload, 0).ok_or(AifcError::Truncated { at: 0 })?;
-        let nloops = i16::from_be(nloops);
+        let nloops = nloops as i16;
         if nloops <= 0 {
             return Ok(());
         }
