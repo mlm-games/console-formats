@@ -155,6 +155,14 @@ impl<'a> PartitionTable<'a> {
             .find(|partition| partition.name == name)
     }
 
+    /// The first partition whose name starts with a prefix, as the game
+    /// partition is found by its `GM` prefix.
+    pub fn find_prefix(&self, prefix: &str) -> Option<&Partition<'a>> {
+        self.partitions
+            .iter()
+            .find(|partition| partition.name.starts_with(prefix))
+    }
+
     /// Every byte after the first 0x800 of the sector, which the checksum
     /// covers; verifying it needs SHA-1.
     pub fn checksum_region(&self) -> &'a [u8] {
@@ -370,6 +378,12 @@ mod tests {
         assert_eq!(table.find("SI").unwrap().start_sector, 5);
         assert_eq!(table.partitions()[1].name, "GM0000000000000000");
         assert_eq!(table.find("nope"), None);
+        assert_eq!(
+            table
+                .find_prefix("GM")
+                .map(|partition| partition.start_sector),
+            Some(0x10)
+        );
     }
 
     #[test]
