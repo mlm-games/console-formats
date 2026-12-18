@@ -5,4 +5,5 @@ pub mod audio;
 pub mod bytes;
 pub mod nw4f;
 pub mod sarc;
+pub mod yay0;
 pub mod yaz0;

@@ -1,5 +1,6 @@
-use console_formats::common::{aamp::Aamp, nw4f::ResourceFile, sarc::Sarc, yaz0};
+use console_formats::common::{aamp::Aamp, nw4f::ResourceFile, sarc::Sarc, yay0, yaz0};
 use console_formats::ctr::{cia::Cia, exefs::Exefs, ncch::Ncch, ncsd::Ncsd, romfs::RomFs};
+use console_formats::n64::rom::RomHeader;
 use console_formats::wii::{
     arc::U8,
     brres::{Brres, mdl0::Mdl0, tex0::Tex0},
@@ -35,6 +36,7 @@ fn feed(data: &[u8]) {
     if data.len() >= 8 {
         let size = u32::from_be_bytes([data[4], data[5], data[6], data[7]]);
         if size <= 1 << 20 {
+            let _ = yay0::decode(data);
             let _ = yaz0::decode(data);
         }
     }
@@ -43,6 +45,7 @@ fn feed(data: &[u8]) {
     let _ = Ncch::parse(data);
     let _ = Ncsd::parse(data);
     let _ = RomFs::parse(data);
+    let _ = RomHeader::parse(data);
     let _ = U8::parse(data);
     let _ = Brres::parse(data);
     let _ = Mdl0::parse(data, true);
@@ -76,9 +79,9 @@ fn parsers_never_panic_on_arbitrary_bytes() {
         }
         feed(&data);
     }
-    let magics: [&[u8; 4]; 18] = [
-        b"Yaz0", b"SARC", b"AAMP", b"bres", b"RSTM", b"FFNT", b"FLIM", b"FLYT", b"FRES", b"FSTM",
-        b"Gfx2", b"IVFC", b"NCSD", b"NCCH", b"TEX0", b"EXFS", b"WUX0", b"FST\0",
+    let magics: [&[u8; 4]; 19] = [
+        b"Yaz0", b"Yay0", b"SARC", b"AAMP", b"bres", b"RSTM", b"FFNT", b"FLIM", b"FLYT", b"FRES",
+        b"FSTM", b"Gfx2", b"IVFC", b"NCSD", b"NCCH", b"TEX0", b"EXFS", b"WUX0", b"FST\0",
     ];
     for magic in magics {
         let mut data = magic.to_vec();

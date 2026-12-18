@@ -13,16 +13,19 @@ out-of-bounds read.
   tables (`j3d`), J2D pane layouts (`j2d`), DZS stage tables (`dzs`), THP
   movies (`movie`), BTI and GX textures (`bti`, `texture`), and the Dolphin
   FIFO `.dff` container (`dff`).
+- `n64/` — Nintendo 64: the ROM header and its three dump byte orders
+  (`rom`).
 - `wii/` — Wii: the U8 archive (`arc`), TPL textures (`tpl`), BRRES
   resources with their index groups and TEX0 textures (`brres`), and BRSTM
   streamed audio (`brstm`).
-- `wiiu/` — Wii U: BFFNT fonts (`bffnt`), BFLIM textures (`bflim`), NW4F
+- `wiiu/` — Wii U: WUD/WUX disc images (`wud`, `wux`), BFFNT fonts
+  (`bffnt`), BFLIM textures (`bflim`), NW4F
   layout files (`bflyt`), the BFRES index groups and embedded files (`bfres`),
   BFSTM streamed audio (`bfstm`), GTX textures over the GX2 descriptor (`gtx`,
   `gx2`), and the WFS filesystem (`wfs`: volume header, directory walk, file
   layouts).
-- `common/` — formats more than one family ships: Yaz0, SARC, AAMP, the NW4F
-  resource header, and bounds-checked byte reads.
+- `common/` — formats more than one family ships: Yaz0/Yay0, SARC, AAMP, the
+  NW4F resource header, and bounds-checked byte reads.
 
 ## Features
 
