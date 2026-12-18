@@ -289,6 +289,17 @@ impl<'a> Fst<'a> {
     pub fn root(&self) -> Option<&FstEntry<'a>> {
         self.entries.first()
     }
+
+    /// The offset of a file's data from the start of its partition: two
+    /// sectors past the file table, then the entry offset in file offset factor
+    /// units.
+    pub fn file_offset(&self, entry: &FstEntry) -> Option<u64> {
+        if !entry.is_file() {
+            return None;
+        }
+        let data = u64::from(entry.offset).checked_mul(u64::from(self.file_offset_factor))?;
+        (u64::from(SECTOR_SIZE) * 2).checked_add(data)
+    }
 }
 
 #[cfg(test)]
@@ -374,6 +385,8 @@ mod tests {
         assert_eq!(entries[1].storage_cluster, 2);
         assert_eq!(entries[2].name, "dir");
         assert!(!entries[2].is_file());
+        assert_eq!(fst.file_offset(&entries[1]), Some(0x10080));
+        assert_eq!(fst.file_offset(&entries[2]), None);
     }
 
     #[test]
