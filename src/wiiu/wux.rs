@@ -132,6 +132,9 @@ impl<'a> Wux<'a> {
             let sector = self.sector(at / size)?;
             let within = (at % size) as usize;
             let take = (sector.len() - within).min(len - out.len());
+            if take == 0 {
+                return None;
+            }
             out.extend_from_slice(sector.get(within..within + take)?);
             at += take as u64;
         }
