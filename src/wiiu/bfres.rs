@@ -1,11 +1,11 @@
 //! The BFRES resource container (Wii U NW4F): a self-relative index-group table of named
 //! entries, one group per resource kind.
 //!
-//! Layout from the Wind Waker HD verify harness's blob reader (`wwhd/tools/verify/src/blobfile.h`):
-//! `FRES`, version, byte order mark at 0x08, file size at 0x0C, index group offsets at 0x20,
-//! each group a count at +4 and 16-byte entries from +8 whose name and data words are self-relative
-//! offsets. Group 11 holds the embedded external files, each a self-relative data offset and a
-//! size.
+//! Layout from the Wind Waker HD verify harness's blob reader (`wwhd/tools/verify/src/blobfile.h`)
+//! and tomolib's BFRES reader: `FRES`, then the byte order mark (at 0x08 in the Wii U header, at
+//! 0x0C in the Switch layout), index group offsets at 0x20, each group a count at +4 and 16-byte
+//! entries from +8 whose name and data words are self-relative offsets. Group 11 holds the
+//! embedded external files, each a self-relative data offset and a size.
 
 use crate::common::bytes;
 
@@ -101,6 +101,13 @@ pub struct Bfres<'a> {
     external: Vec<(&'a str, &'a [u8])>,
 }
 
+fn has_bom(src: &[u8], at: usize) -> bool {
+    matches!(
+        (src.get(at), src.get(at + 1)),
+        (Some(&0xFE), Some(&0xFF)) | (Some(&0xFF), Some(&0xFE))
+    )
+}
+
 fn relative(src: &[u8], field: usize, limit: usize) -> Option<usize> {
     let offset = bytes::be32_at(src, field)? as i32;
     let target = field as i64 + i64::from(offset);
@@ -118,19 +125,25 @@ impl<'a> Bfres<'a> {
                 actual: [magic[0], magic[1], magic[2], magic[3]],
             });
         }
-        if src.get(8..10) != Some(&[0xFE, 0xFF][..]) {
+        // The byte order mark sits at 0x08 in the Wii U header (the blob reader checks it
+        // there) and at 0x0C in the Switch layout (tomolib reads it there); accept either.
+        let bom_at = if has_bom(src, 8) {
+            8
+        } else if has_bom(src, 0xC) {
+            0xC
+        } else {
             return Err(BfresError::BadHeader {
                 at: 8,
+                detail: "no byte order mark",
+            });
+        };
+        if src.get(bom_at..bom_at + 2) != Some(&[0xFE, 0xFF][..]) {
+            return Err(BfresError::BadHeader {
+                at: bom_at,
                 detail: "not a big-endian BFRES",
             });
         }
-        let file_size = bytes::be32_at(src, 0xC).ok_or(BfresError::Truncated { at: 0xC })? as usize;
-        if file_size > src.len() {
-            return Err(BfresError::BadHeader {
-                at: 0xC,
-                detail: "file size past the end",
-            });
-        }
+        let file_size = src.len();
         let mut groups = Vec::new();
         let mut external = Vec::new();
         for index in 0..GROUP_SLOTS {
