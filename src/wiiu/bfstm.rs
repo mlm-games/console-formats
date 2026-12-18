@@ -140,7 +140,7 @@ impl<'a> Bfstm<'a> {
             });
         }
         let section_count = usize::from(u16_at(0x10).ok_or(BfstmError::Truncated { at: 0x10 })?);
-        let table_end = SECTION_TABLE_AT
+        SECTION_TABLE_AT
             .checked_add(section_count.checked_mul(SECTION_ENTRY_LEN).ok_or(
                 BfstmError::BadHeader {
                     at: 0x10,
@@ -159,7 +159,7 @@ impl<'a> Bfstm<'a> {
             let id = u16_at(entry).ok_or(BfstmError::Truncated { at: entry })?;
             let offset = u32_at(entry + 4).ok_or(BfstmError::Truncated { at: entry + 4 })? as usize;
             let size = u32_at(entry + 8).ok_or(BfstmError::Truncated { at: entry + 8 })? as usize;
-            let range = offset
+            offset
                 .checked_add(size)
                 .filter(|&end| end <= file_size)
                 .ok_or(BfstmError::BadSection {

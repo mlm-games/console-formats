@@ -51,6 +51,9 @@ impl std::fmt::Display for WfsError {
                     "WFS block size 2^{log2} is not a whole number of 512-byte sectors"
                 )
             }
+            Self::BadDirectory { at, detail } => {
+                write!(f, "bad WFS directory record at {at:#x}: {detail}")
+            }
         }
     }
 }
