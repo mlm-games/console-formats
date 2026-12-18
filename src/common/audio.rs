@@ -36,6 +36,13 @@ fn clamp16(value: i64) -> i16 {
     value.clamp(i64::from(i16::MIN), i64::from(i16::MAX)) as i16
 }
 
+/// The last two decoded samples a DSP-ADPCM stream starts from.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct DspHistory {
+    pub history1: i16,
+    pub history2: i16,
+}
+
 /// Decodes DSP-ADPCM frames with zeroed history to s16 samples.
 ///
 /// Layout from VGAudio's `GcAdpcmDecoder`: the frame header holds the
@@ -45,9 +52,18 @@ fn clamp16(value: i64) -> i16 {
 /// clamped. `coefficients` is the s16 table the stream headers carry, eight
 /// pairs of predictor coefficients.
 pub fn dsp_adpcm_decode(src: &[u8], coefficients: &[i16]) -> Vec<i16> {
+    dsp_adpcm_decode_with_history(src, coefficients, DspHistory::default())
+}
+
+/// Decodes DSP-ADPCM frames starting from a history, for loop points.
+pub fn dsp_adpcm_decode_with_history(
+    src: &[u8],
+    coefficients: &[i16],
+    history: DspHistory,
+) -> Vec<i16> {
     let mut out = Vec::with_capacity(src.len() / DSP_FRAME_LEN * DSP_FRAME_SAMPLES);
-    let mut hist1 = 0_i16;
-    let mut hist2 = 0_i16;
+    let mut hist1 = history.history1;
+    let mut hist2 = history.history2;
     for frame in src.chunks_exact(DSP_FRAME_LEN) {
         let predictor = usize::from(frame[0] >> 4);
         let scale = i64::from((1_i32 << (frame[0] & 0x0F)) * 2048);
