@@ -12,6 +12,7 @@ use crate::common::nw4f::{self, Nw4fError, ResourceFile};
 const MAGIC: [u8; 4] = *b"FLYT";
 const DESCRIPTION_TAG: [u8; 4] = *b"lyt1";
 const PANE_TAG: [u8; 4] = *b"pan1";
+const TEXT_TAG: [u8; 4] = *b"txt1";
 
 #[derive(Debug, Clone, Copy)]
 pub struct Description<'a> {
@@ -198,10 +199,10 @@ impl<'a> Bflyt<'a> {
         let mut panes = Vec::new();
         let mut text_panes = Vec::new();
         for block in file.blocks() {
-            match &block.tag {
-                b"pan1" => panes.push(Pane::parse(block.data, big)?),
-                b"txt1" => text_panes.push(TextPane::parse(block.data, big)?),
-                _ => {}
+            if block.tag == PANE_TAG {
+                panes.push(Pane::parse(block.data, big)?);
+            } else if block.tag == TEXT_TAG {
+                text_panes.push(TextPane::parse(block.data, big)?);
             }
         }
         Ok(Self {
