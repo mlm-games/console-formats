@@ -278,9 +278,9 @@ impl<'a> Object<'a> {
             };
             value.ok_or(BrresError::Truncated { at })
         };
-        let relative = |field: usize| -> Result<usize, BrresError> {
+        let relative = |field: usize, base: usize| -> Result<usize, BrresError> {
             let value = word(field)? as i32;
-            let target = at as i64 + field as i64 + i64::from(value);
+            let target = at as i64 + base as i64 + i64::from(value);
             if target < 0 || target as usize >= src.len() {
                 return Err(BrresError::BadHeader {
                     at,
@@ -289,8 +289,8 @@ impl<'a> Object<'a> {
             }
             Ok(target as usize)
         };
-        let vertex_declaration_at = relative(0x20)?;
-        let vertex_data_at = relative(0x2C)?;
+        let vertex_declaration_at = relative(0x20, 0x20)?;
+        let vertex_data_at = relative(0x2C, 0x24)?;
         let bone_table = word(0x64)? as i32;
         let bone_table_at = if bone_table == 0 {
             None
@@ -515,7 +515,7 @@ mod tests {
         out[object_name_at..object_name_at + 3].copy_from_slice(b"obj");
         put32(&mut out, object_at, 0x68);
         put32(&mut out, object_at + 0x20, 0x40);
-        put32(&mut out, object_at + 0x24, 0x48);
+        put32(&mut out, object_at + 0x2C, 0x48);
         put32(&mut out, object_at + 0x3C, 7);
         put32(&mut out, object_at + 0x40, 3);
         put32(&mut out, object_at + 0x44, 1);
