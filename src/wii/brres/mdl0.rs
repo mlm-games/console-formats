@@ -24,6 +24,7 @@ pub const SECTION_VERTICES: usize = 2;
 pub const SECTION_NORMALS: usize = 3;
 pub const SECTION_COLORS: usize = 4;
 pub const SECTION_UVS: usize = 5;
+pub const SECTION_MATERIALS: usize = 8;
 pub const SECTION_OBJECTS: usize = 10;
 
 pub struct Mdl0<'a> {
@@ -50,6 +51,67 @@ pub struct VertexBuffer<'a> {
     pub stride: u8,
     pub count: u16,
     data: &'a [u8],
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct TextureLayer {
+    pub texture_id: u32,
+    pub palette_id: u32,
+    pub wrap_u: u32,
+    pub wrap_v: u32,
+    pub min_filter: u32,
+    pub mag_filter: u32,
+    pub lod_bias: f32,
+    pub max_anisotropy: u32,
+    pub clamp_bias: u8,
+    pub texel_interpolate: u8,
+}
+
+impl TextureLayer {
+    fn parse(src: &[u8], at: usize, big: bool) -> Result<Self, BrresError> {
+        let header = bytes::slice_at(src, at, 0x34).ok_or(BrresError::Truncated { at })?;
+        let word = |offset: usize| -> Result<u32, BrresError> {
+            let value = if big {
+                bytes::be32_at(header, offset)
+            } else {
+                bytes::le32_at(header, offset)
+            };
+            value.ok_or(BrresError::Truncated { at })
+        };
+        Ok(Self {
+            texture_id: word(0x10)?,
+            palette_id: word(0x14)?,
+            wrap_u: word(0x18)?,
+            wrap_v: word(0x1C)?,
+            min_filter: word(0x20)?,
+            mag_filter: word(0x24)?,
+            lod_bias: f32_at(header, 0x28, big)?,
+            max_anisotropy: word(0x2C)?,
+            clamp_bias: header[0x30],
+            texel_interpolate: header[0x31],
+        })
+    }
+}
+
+#[derive(Debug)]
+pub struct Material<'a> {
+    pub name: &'a str,
+    pub index: u32,
+    pub flags: u32,
+    pub texgens: u8,
+    pub light_channels: u8,
+    pub shader_stages: u8,
+    pub indirect_textures: u8,
+    pub culling: u32,
+    pub depth_test: u8,
+    pub light_set: u8,
+    pub fog: u8,
+    pub indirect_methods: [u8; 4],
+    pub shader_at: Option<usize>,
+    pub texture_count: u32,
+    pub texture_flags: u32,
+    pub palette_flags: u32,
+    pub layers: Vec<TextureLayer>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -189,6 +251,26 @@ impl<'a> Mdl0<'a> {
         Ok(out)
     }
 
+    /// The materials of section 8, with their texture layers.
+    pub fn materials(&self) -> Result<Vec<Material<'a>>, BrresError> {
+        let group = self
+            .section(SECTION_MATERIALS)
+            .ok_or(BrresError::BadHeader {
+                at: SECTION_TABLE_AT,
+                detail: "material section is empty",
+            })?;
+        let mut out = Vec::with_capacity(group.len());
+        for entry in group.entries() {
+            out.push(Material::parse(
+                self.src,
+                entry.data_at,
+                self.big,
+                entry.name,
+            )?);
+        }
+        Ok(out)
+    }
+
     /// The bones of section 1, in index-group order.
     pub fn bones(&self) -> Result<Vec<Bone<'a>>, BrresError> {
         let group = self.section(SECTION_BONES).ok_or(BrresError::BadHeader {
@@ -218,6 +300,74 @@ impl<'a> Mdl0<'a> {
             )?);
         }
         Ok(out)
+    }
+}
+
+impl<'a> Material<'a> {
+    fn parse(src: &'a [u8], at: usize, big: bool, name: &'a str) -> Result<Self, BrresError> {
+        let header = bytes::slice_at(src, at, 0x148).ok_or(BrresError::Truncated { at })?;
+        let word = |offset: usize| -> Result<u32, BrresError> {
+            let value = if big {
+                bytes::be32_at(header, offset)
+            } else {
+                bytes::le32_at(header, offset)
+            };
+            value.ok_or(BrresError::Truncated { at })
+        };
+        let absolute = |field: usize| -> Result<Option<usize>, BrresError> {
+            let value = word(field)? as i32;
+            if value == 0 {
+                return Ok(None);
+            }
+            if value < 0 || value as usize >= src.len() {
+                return Err(BrresError::BadHeader {
+                    at,
+                    detail: "material offset out of range",
+                });
+            }
+            Ok(Some(value as usize))
+        };
+        let shader_at = absolute(0x28)?;
+        let texture_count = word(0x2C)?;
+        let layer_at = absolute(0x30)?;
+        let mut indirect_methods = [0_u8; 4];
+        indirect_methods
+            .copy_from_slice(bytes::slice_at(header, 0x20, 4).ok_or(BrresError::Truncated { at })?);
+        let mut layers = Vec::new();
+        if texture_count != 0 {
+            let layer_at = layer_at.ok_or(BrresError::BadHeader {
+                at,
+                detail: "material has textures but no layer table",
+            })?;
+            for index in 0..texture_count as usize {
+                let layer = layer_at
+                    .checked_add(index * 0x34)
+                    .ok_or(BrresError::BadHeader {
+                        at,
+                        detail: "layer table overflow",
+                    })?;
+                layers.push(TextureLayer::parse(src, layer, big)?);
+            }
+        }
+        Ok(Self {
+            name,
+            index: word(0x0C)?,
+            flags: word(0x10)?,
+            texgens: header[0x14],
+            light_channels: header[0x15],
+            shader_stages: header[0x16],
+            indirect_textures: header[0x17],
+            culling: word(0x18)?,
+            depth_test: header[0x1C],
+            light_set: header[0x1D],
+            fog: header[0x1E],
+            indirect_methods,
+            shader_at,
+            texture_count,
+            texture_flags: word(0x40)?,
+            palette_flags: word(0x144)?,
+            layers,
+        })
     }
 }
 
@@ -463,7 +613,7 @@ mod tests {
         let name_at = 0xBC_usize;
         let buffer_at = 0xE0_usize;
         let data_at = 0x120_usize;
-        let size = 0x340;
+        let size = 0x700;
         let mut out = vec![0_u8; size];
         out[0..4].copy_from_slice(&MAGIC);
         put32(&mut out, 4, size as u32);
@@ -553,6 +703,53 @@ mod tests {
         put32(&mut out, bone_at + 0x60, 8);
         put32(&mut out, bone_at + 0x64, 9);
         put32(&mut out, bone_at + 0x68, 0xFFFF_FFFF);
+        let material_group_at = 0x340_usize;
+        let material_name_at = 0x36C_usize;
+        let material_at = 0x380_usize;
+        let layer_at = 0x500_usize;
+        let shader_at = 0x600_usize;
+        put32(
+            &mut out,
+            SECTION_TABLE_AT + SECTION_MATERIALS * 4,
+            material_group_at as u32,
+        );
+        put32(&mut out, material_group_at, 0x28);
+        put32(&mut out, material_group_at + 4, 1);
+        let entry = material_group_at + 8 + 16;
+        put32(
+            &mut out,
+            entry + 8,
+            (material_name_at - material_group_at) as u32,
+        );
+        put32(
+            &mut out,
+            entry + 12,
+            (material_at - material_group_at) as u32,
+        );
+        put32(&mut out, material_name_at - 4, 3);
+        out[material_name_at..material_name_at + 3].copy_from_slice(b"mat");
+        put32(&mut out, material_at, 0x418);
+        put32(&mut out, material_at + 0x0C, 3);
+        put32(&mut out, material_at + 0x10, 0xF);
+        out[material_at + 0x14..material_at + 0x18].copy_from_slice(&[1, 2, 3, 4]);
+        put32(&mut out, material_at + 0x18, 2);
+        out[material_at + 0x1C..material_at + 0x1F].copy_from_slice(&[1, 5, 6]);
+        out[material_at + 0x20..material_at + 0x24].copy_from_slice(&[7, 8, 9, 10]);
+        put32(&mut out, material_at + 0x28, shader_at as u32);
+        put32(&mut out, material_at + 0x2C, 2);
+        put32(&mut out, material_at + 0x30, layer_at as u32);
+        put32(&mut out, material_at + 0x40, 0x3);
+        put32(&mut out, material_at + 0x144, 0x1);
+        put32(&mut out, layer_at + 0x10, 1);
+        put32(&mut out, layer_at + 0x14, 2);
+        put32(&mut out, layer_at + 0x18, 1);
+        put32(&mut out, layer_at + 0x1C, 2);
+        put32(&mut out, layer_at + 0x20, 3);
+        put32(&mut out, layer_at + 0x24, 4);
+        put32(&mut out, layer_at + 0x28, 0.5_f32.to_bits());
+        put32(&mut out, layer_at + 0x2C, 2);
+        out[layer_at + 0x30] = 1;
+        put32(&mut out, layer_at + 0x34 + 0x10, 3);
         out
     }
 
@@ -563,7 +760,7 @@ mod tests {
         assert_eq!(mdl0.vertex_count, 2);
         assert_eq!(mdl0.face_count, 1);
         assert_eq!(mdl0.matrices_count, 1);
-        assert_eq!(mdl0.sections().count(), 3);
+        assert_eq!(mdl0.sections().count(), 4);
         let buffers = mdl0.buffers(SECTION_VERTICES).unwrap();
         assert_eq!(buffers.len(), 1);
         let buffer = &buffers[0];
@@ -597,6 +794,35 @@ mod tests {
         assert_eq!(bone.first_child, 8);
         assert_eq!(bone.next_sibling, 9);
         assert_eq!(bone.previous_sibling, -1);
+        let materials = mdl0.materials().unwrap();
+        assert_eq!(materials.len(), 1);
+        let material = &materials[0];
+        assert_eq!(material.name, "mat");
+        assert_eq!(material.index, 3);
+        assert_eq!(material.flags, 0xF);
+        assert_eq!(material.texgens, 1);
+        assert_eq!(material.light_channels, 2);
+        assert_eq!(material.shader_stages, 3);
+        assert_eq!(material.indirect_textures, 4);
+        assert_eq!(material.culling, 2);
+        assert_eq!(material.depth_test, 1);
+        assert_eq!(material.light_set, 5);
+        assert_eq!(material.fog, 6);
+        assert_eq!(material.indirect_methods, [7, 8, 9, 10]);
+        assert_eq!(material.shader_at, Some(0x600));
+        assert_eq!(material.texture_count, 2);
+        assert_eq!(material.texture_flags, 0x3);
+        assert_eq!(material.palette_flags, 0x1);
+        assert_eq!(material.layers.len(), 2);
+        assert_eq!(material.layers[0].texture_id, 1);
+        assert_eq!(material.layers[0].palette_id, 2);
+        assert_eq!(material.layers[0].wrap_u, 1);
+        assert_eq!(material.layers[0].min_filter, 3);
+        assert_eq!(material.layers[0].mag_filter, 4);
+        assert_eq!(material.layers[0].lod_bias, 0.5);
+        assert_eq!(material.layers[0].max_anisotropy, 2);
+        assert_eq!(material.layers[0].clamp_bias, 1);
+        assert_eq!(material.layers[1].texture_id, 3);
     }
 
     #[test]
