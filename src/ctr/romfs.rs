@@ -372,8 +372,8 @@ mod tests {
         file_meta.extend_from_slice(&0_u64.to_be_bytes());
         file_meta.extend_from_slice(&5_u64.to_be_bytes());
         file_meta.extend_from_slice(&NONE.to_be_bytes());
-        file_meta.extend_from_slice(&4_u32.to_be_bytes());
-        file_meta.extend_from_slice(b"a.bin");
+        file_meta.extend_from_slice(&5_u32.to_be_bytes());
+        file_meta.extend_from_slice(b"a.bin\0\0\0");
         let file_data_at = LEVEL3_HEADER_LEN + dir_meta.len() + file_meta.len();
         let mut level3 = vec![0_u8; 0x1000];
         put32(&mut level3, 0, LEVEL3_HEADER_LEN as u32);
