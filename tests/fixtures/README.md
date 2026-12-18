@@ -40,3 +40,18 @@ one implementation.
 - 3DS NCSD, NCCH, ExeFS, RomFS, CIA: `ctrtool` and `3dstool` have no fixture
   images, and game dumps are copyrighted. The 3dbrew header documentation and
   its worked NCCH example are the validation reference.
+- MDL0: the Custom Mario Kart wiki is the layout reference; the `brres` crate
+  wraps C++ FFI and ships no MDL0 sample.
+- WUD/WUX: the Go `wud` package and the `wux-rs` tool are the layout
+  references. Disc images are 23 GB and copyrighted, so the tests build
+  synthetic WUX headers and decrypted partition-table and FST sectors.
+- N64 ROM: the N64brew wiki documents the header; commercial ROMs are
+  copyrighted, so the tests build a synthetic header in all three dump orders.
+- N64 textures: libdragon's `mksprite` is the packing reference; the tests
+  check each format's expansion with synthetic texels.
+- VADPCM/AIFC: `ssb-decomp-re`'s audio codec and libdragon's VADPCM decoder
+  are the references; the tests build a synthetic AIFC.
+- DSP-ADPCM: VGAudio's `GcAdpcmDecoder` is the reference; the tests decode
+  synthetic frames.
+- Yay0: `orthrus-ncompress` documents the stream layout; the tests build
+  synthetic streams.
