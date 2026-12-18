@@ -8,7 +8,7 @@
 
 use std::path::{Path, PathBuf};
 
-pub const YAZ0_MAGIC: [u8; 4] = *b"Yaz0";
+pub use crate::common::yaz0::YAZ0_MAGIC;
 const RARC_MAGIC: [u8; 4] = *b"RARC";
 
 const REL_SLOT_COUNT: usize = 6;
@@ -113,74 +113,15 @@ impl std::error::Error for AssetError {
 
 pub fn yaz0_decode(src: &[u8], path: impl AsRef<Path>) -> Result<Vec<u8>, AssetError> {
     let path = path.as_ref();
-    if src.len() < 4 {
-        return Err(corrupt(path, "yaz0 data shorter than magic"));
-    }
-    let magic = [src[0], src[1], src[2], src[3]];
-    if magic != YAZ0_MAGIC {
-        return Err(AssetError::BadMagic {
+    crate::common::yaz0::decode(src).map_err(|error| match error {
+        crate::common::yaz0::Yaz0Error::BadMagic { actual } => AssetError::BadMagic {
             path: path.to_path_buf(),
             expected: "Yaz0",
-            actual: magic,
-        });
-    }
-    if src.len() < 16 {
-        return Err(corrupt(path, "yaz0 header truncated"));
-    }
-    let raw_size = u32::from_be_bytes([src[4], src[5], src[6], src[7]]) as usize;
-    let mut out = Vec::new();
-    out.try_reserve_exact(raw_size)
-        .map_err(|_| corrupt(path, "yaz0 size too large"))?;
-    let mut cursor = 16;
-    while out.len() < raw_size {
-        let flags = *src
-            .get(cursor)
-            .ok_or_else(|| corrupt(path, "yaz0 stream truncated"))?;
-        cursor += 1;
-        for bit in (0..8).rev() {
-            if out.len() >= raw_size {
-                break;
-            }
-            if flags & (1 << bit) != 0 {
-                let byte = *src
-                    .get(cursor)
-                    .ok_or_else(|| corrupt(path, "yaz0 stream truncated"))?;
-                cursor += 1;
-                out.push(byte);
-            } else {
-                let b1 = *src
-                    .get(cursor)
-                    .ok_or_else(|| corrupt(path, "yaz0 stream truncated"))?;
-                let b2 = *src
-                    .get(cursor + 1)
-                    .ok_or_else(|| corrupt(path, "yaz0 stream truncated"))?;
-                cursor += 2;
-                let dist = (usize::from(b1 & 0x0F) << 8) | usize::from(b2);
-                let mut len = usize::from(b1 >> 4);
-                if len == 0 {
-                    len = usize::from(
-                        *src.get(cursor)
-                            .ok_or_else(|| corrupt(path, "yaz0 stream truncated"))?,
-                    ) + 0x12;
-                    cursor += 1;
-                } else {
-                    len += 2;
-                }
-                let start = out
-                    .len()
-                    .checked_sub(dist + 1)
-                    .ok_or_else(|| corrupt(path, "yaz0 back-reference before stream start"))?;
-                for k in 0..len {
-                    let byte = out
-                        .get(start + k)
-                        .copied()
-                        .ok_or_else(|| corrupt(path, "yaz0 back-reference out of range"))?;
-                    out.push(byte);
-                }
-            }
-        }
-    }
-    Ok(out)
+            actual,
+        },
+        crate::common::yaz0::Yaz0Error::Truncated { .. } => corrupt(path, "yaz0 stream truncated"),
+        crate::common::yaz0::Yaz0Error::TooLarge { .. } => corrupt(path, "yaz0 size too large"),
+    })
 }
 
 fn name_hash(name: &str) -> u16 {

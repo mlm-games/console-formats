@@ -3,9 +3,11 @@
 //! Each platform module owns the on-disc formats of one console family purely
 //! as data: [`gc`] is GameCube (disc/FST, RARC/Yaz0 archives, J3D animation
 //! chunks, J2D panes, DZS stage tables, THP movies, BTI/GX textures, and
-//! the Dolphin FIFO `.dff` container). Later platforms sit beside it
-//! (`wii`, and so on) without touching the `gc` readers.
+//! the Dolphin FIFO `.dff` container), [`wii`] is Wii, and [`common`] holds
+//! what more than one family ships (Yaz0, SARC, AAMP).
 //!
 //! Parsers have no rendering or game types.
 
+pub mod common;
 pub mod gc;
+pub mod wii;
