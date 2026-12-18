@@ -64,13 +64,13 @@ impl std::error::Error for WudError {}
 
 #[derive(Debug, Clone, Copy)]
 pub struct DiscHeader<'a> {
-    pub title: &'a str,
+    /// The first ten bytes of the image, usually an ASCII title.
+    pub title: &'a [u8],
 }
 
 impl<'a> DiscHeader<'a> {
     pub fn parse(src: &'a [u8]) -> Result<Self, WudError> {
         let title = bytes::slice_at(src, 0, TITLE_LEN).ok_or(WudError::Truncated { at: 0 })?;
-        let title = std::str::from_utf8(title).map_err(|_| WudError::BadName { at: 0 })?;
         Ok(Self { title })
     }
 }
@@ -182,6 +182,7 @@ pub struct FstEntry<'a> {
 }
 
 impl FstEntry<'_> {
+    /// Files have type 0; directories and other entries have a nonzero type.
     pub fn is_file(&self) -> bool {
         self.kind == 0
     }
@@ -336,7 +337,11 @@ mod tests {
     #[test]
     fn reads_the_title_and_partitions() {
         let header = DiscHeader::parse(b"WUP-M-TEST").unwrap();
-        assert_eq!(header.title, "WUP-M-TEST");
+        assert_eq!(header.title, b"WUP-M-TEST");
+        assert_eq!(
+            DiscHeader::parse(&[0xFF; 10]).unwrap().title,
+            &[0xFF; 10][..]
+        );
         let sector = partition_sector();
         let table = PartitionTable::parse(&sector).unwrap();
         assert_eq!(table.checksum, [0x11; 20]);

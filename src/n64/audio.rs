@@ -1,7 +1,8 @@
 //! N64 VADPCM audio in AIFC files: the SDK's compressed sample format.
 //!
 //! Layout from the N64 SDK audio tools as implemented by `ssb-decomp-re`'s
-//! audio codec: an AIFC `FORM` with a `COMM` chunk (channels, frames, sample
+//! audio codec and libdragon's VADPCM decoder: an AIFC `FORM` with a `COMM`
+//! chunk (channels, frames, sample
 //! size, 80-bit extended sample rate, compression type and name), `APPL`
 //! `stoc` chunks holding `VADPCMCODES` (prediction order, predictor count and
 //! the s16 codebook) and `VADPCMLOOPS` (loop points and predictor state), and
@@ -287,11 +288,7 @@ impl<'a> Aifc<'a> {
                     detail: "the frame predictor is out of range",
                 });
             }
-            let scale = if scale_index < 12 {
-                1_i32 << scale_index
-            } else {
-                0
-            };
+            let scale = 1_i32 << scale_index;
             let mut residuals = [0_i32; FRAME_SAMPLES];
             for (index, &byte) in frame[1..].iter().enumerate() {
                 residuals[index * 2] = nibble(byte >> 4) * scale;
@@ -438,6 +435,28 @@ mod tests {
             samples,
             [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
         );
+    }
+
+    #[test]
+    fn large_scales_are_not_zeroed() {
+        let mut coefficients = [0_i16; 16];
+        coefficients[0] = 0x0800;
+        let frame = [0x0C, 0x11, 0, 0, 0, 0, 0, 0];
+        let samples = Aifc {
+            channels: 1,
+            frames: 16,
+            sample_size: 16,
+            sample_rate: 44100.0,
+            compression: Some(*b"VAPC"),
+            order: 1,
+            npredictors: 1,
+            codebook: coefficients.to_vec(),
+            loops: Vec::new(),
+            adpcm: &frame,
+        }
+        .decode()
+        .unwrap();
+        assert_eq!(samples[0], 4096);
     }
 
     #[test]
