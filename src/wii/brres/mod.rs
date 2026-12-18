@@ -352,7 +352,7 @@ mod tests {
             (section_name - folder_group) as u32,
             (section_data - folder_group) as u32,
         );
-        out.resize(section_name, 0);
+        out.resize(section_name - 4, 0);
         put_u32(&mut out, 4);
         out.extend_from_slice(b"TEX0");
         out.extend_from_slice(payload);
