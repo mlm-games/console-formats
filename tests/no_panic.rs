@@ -1,0 +1,80 @@
+use console_formats::common::{aamp::Aamp, nw4f::ResourceFile, sarc::Sarc, yaz0};
+use console_formats::ctr::{cia::Cia, exefs::Exefs, ncch::Ncch, ncsd::Ncsd, romfs::RomFs};
+use console_formats::wii::{
+    arc::U8,
+    brres::{Brres, tex0::Tex0},
+    brstm::Brstm,
+    tpl::Tpl,
+};
+use console_formats::wiiu::{
+    bffnt::Bffnt, bflim::Bflim, bflyt::Bflyt, bfres::Bfres, bfstm::Bfstm, gtx::Gtx,
+    gx2::TextureDescriptor, wfs::Wfs,
+};
+
+fn next(state: &mut u64) -> u64 {
+    let mut value = *state;
+    value ^= value << 13;
+    value ^= value >> 7;
+    value ^= value << 17;
+    *state = value;
+    value
+}
+
+fn feed(data: &[u8]) {
+    let _ = Aamp::parse(data);
+    let _ = ResourceFile::parse(data);
+    let _ = Sarc::parse(data);
+    if data.len() >= 8 {
+        let size = u32::from_be_bytes([data[4], data[5], data[6], data[7]]);
+        if size <= 1 << 20 {
+            let _ = yaz0::decode(data);
+        }
+    }
+    let _ = Cia::parse(data);
+    let _ = Exefs::parse(data);
+    let _ = Ncch::parse(data);
+    let _ = Ncsd::parse(data);
+    let _ = RomFs::parse(data);
+    let _ = U8::parse(data);
+    let _ = Brres::parse(data);
+    let _ = Tex0::parse(data, true);
+    let _ = Tex0::parse(data, false);
+    let _ = Brstm::parse(data);
+    let _ = Tpl::parse(data);
+    let _ = Bffnt::parse(data);
+    let _ = Bflim::parse(data);
+    let _ = Bflyt::parse(data);
+    let _ = Bfres::parse(data);
+    let _ = Bfstm::parse(data);
+    let _ = Gtx::parse(data);
+    let _ = TextureDescriptor::parse(data, 0);
+    let _ = Wfs::parse(data);
+}
+
+#[test]
+fn parsers_never_panic_on_arbitrary_bytes() {
+    let mut state = 0x1234_5678_9ABC_DEF0_u64;
+    for _ in 0..2000 {
+        let len = (next(&mut state) % 512) as usize;
+        let mut data = Vec::with_capacity(len);
+        for _ in 0..len {
+            data.push(next(&mut state) as u8);
+        }
+        feed(&data);
+    }
+    let magics: [&[u8; 4]; 16] = [
+        b"Yaz0", b"SARC", b"AAMP", b"bres", b"RSTM", b"FFNT", b"FLIM", b"FLYT", b"FRES", b"FSTM",
+        b"Gfx2", b"IVFC", b"NCSD", b"NCCH", b"TEX0", b"EXFS",
+    ];
+    for magic in magics {
+        let mut data = magic.to_vec();
+        for _ in 0..1024 {
+            data.push(next(&mut state) as u8);
+        }
+        feed(&data);
+        let mut mutated = data;
+        let at = (next(&mut state) as usize) % mutated.len();
+        mutated[at] ^= 0xFF;
+        feed(&mutated);
+    }
+}

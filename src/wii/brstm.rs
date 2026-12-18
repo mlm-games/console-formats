@@ -176,6 +176,9 @@ impl<'a> Brstm<'a> {
                             detail: "coefficient table out of range",
                         })?
                 };
+                if coefs_at >= src.len() {
+                    return Err(BrstmError::Truncated { at: coefs_at });
+                }
                 let mut table = [0_i16; COEF_COUNT];
                 for (index, slot) in table.iter_mut().enumerate() {
                     let at = coefs_at + index * 2;

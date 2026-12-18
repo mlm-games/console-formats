@@ -32,7 +32,10 @@ impl<'a> Bflim<'a> {
             .ok_or(Nw4fError::Truncated { at: 0 })?;
         let offset =
             bytes::be32_at(src, offset_at).ok_or(Nw4fError::Truncated { at: offset_at })? as usize;
-        let footer_at = (offset + 3) & !3;
+        let footer_at = offset
+            .checked_add(3)
+            .ok_or(Nw4fError::Truncated { at: offset_at })?
+            & !3;
         let footer = src
             .get(footer_at..)
             .ok_or(Nw4fError::Truncated { at: footer_at })?;
