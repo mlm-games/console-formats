@@ -239,6 +239,19 @@ impl<'a> Bffnt<'a> {
         self.block(&KERNING_TAG)
     }
 
+    /// The kerning block as (left, right) character pairs: NW-LYT hands the block to
+    /// `FontResource::attach` as a flat u16 array (`wwhd_src/nw/lyt/FontResource.cpp`).
+    pub fn kerning_pairs(&self) -> impl Iterator<Item = (u16, u16)> + '_ {
+        let big = self.file.big_endian();
+        let data = self.kerning().map(|block| block.data).unwrap_or(&[]);
+        data.chunks_exact(4).map(move |pair| {
+            (
+                u16_at(pair, 0, big).unwrap_or(0),
+                u16_at(pair, 2, big).unwrap_or(0),
+            )
+        })
+    }
+
     /// The glyph index a character maps to, searching the character-map chain.
     pub fn glyph_index(&self, character: u16) -> Option<u16> {
         self.maps.iter().find_map(|map| map.index(character))
@@ -476,6 +489,32 @@ mod tests {
         assert_eq!(font.glyph_index(0x21), Some(5));
         assert_eq!(font.glyph_width(11).unwrap().width, 5);
         assert_eq!(font.glyph_width(99).unwrap().width, 0);
+    }
+
+    #[test]
+    fn reads_kerning_pairs() {
+        let pairs = [1_u16, 2, 3, 4];
+        let mut kerning = Vec::new();
+        for value in pairs {
+            put16(&mut kerning, value);
+        }
+        let size = 0x14 + 8 + kerning.len();
+        let mut out = Vec::new();
+        out.extend_from_slice(&MAGIC);
+        out.extend_from_slice(&[0xFE, 0xFF]);
+        put16(&mut out, 0x14);
+        put32(&mut out, 0x0004_0000);
+        put32(&mut out, size as u32);
+        put16(&mut out, 1);
+        put16(&mut out, 0);
+        out.extend_from_slice(&KERNING_TAG);
+        put32(&mut out, (kerning.len() + 8) as u32);
+        out.extend_from_slice(&kerning);
+        let font = Bffnt::parse(&out).unwrap();
+        assert_eq!(
+            font.kerning_pairs().collect::<Vec<_>>(),
+            vec![(1, 2), (3, 4)]
+        );
     }
 
     #[test]
