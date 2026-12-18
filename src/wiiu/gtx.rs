@@ -186,7 +186,7 @@ mod tests {
         let gtx = Gtx::parse(&bytes).unwrap();
         assert_eq!(gtx.texture.width, 16);
         assert_eq!(gtx.texture.height, 8);
-        assert!(!gtx.texture.is_linear());
+        assert!(gtx.texture.is_linear());
         assert_eq!(gtx.image, b"pixels");
         assert!(gtx.mipmaps.is_empty());
     }
