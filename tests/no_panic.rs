@@ -4,7 +4,11 @@ use console_formats::common::{
 use console_formats::ctr::{
     cia::Cia, exefs::Exefs, ncch::Ncch, ncsd::Ncsd, romfs::RomFs, smdh::Smdh,
 };
-use console_formats::n64::{audio::Aifc, rom::RomHeader, tex};
+use console_formats::n64::{
+    audio::Aifc,
+    rom::{RomHeader, check_code},
+    tex,
+};
 use console_formats::wii::{
     arc::U8,
     brres::{Brres, mdl0::Mdl0, tex0::Tex0},
@@ -54,6 +58,7 @@ fn feed(data: &[u8]) {
     let _ = Smdh::parse(data);
     let _ = Aifc::parse(data);
     let _ = RomHeader::parse(data);
+    let _ = check_code(data);
     let _ = tex::decode(tex::TexFmt::Rgba16, 8, 8, data, &[]);
     let _ = U8::parse(data);
     let _ = Brres::parse(data);

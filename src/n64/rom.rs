@@ -143,6 +143,48 @@ impl<'a> RomHeader<'a> {
     }
 }
 
+const CHECKSUM_START: usize = 0x1000;
+const CHECKSUM_LEN: usize = 0x100000;
+const CHECKSUM_START_VALUE: u32 = 0xF8CA_4DDC;
+
+/// The IPL3 check code of a big-endian ROM, as the two words stored at 0x10.
+///
+/// From `chksum64.c`: six accumulators over the 1 MiB after the header, with
+/// bytes past the end taken as zero. `None` if the ROM is shorter than the
+/// 0x1000-byte header area or not a whole number of words.
+pub fn check_code(src: &[u8]) -> Option<[u32; 2]> {
+    if src.len() < CHECKSUM_START || src.len() % 4 != 0 {
+        return None;
+    }
+    let mut t1 = CHECKSUM_START_VALUE;
+    let mut t2 = CHECKSUM_START_VALUE;
+    let mut t3 = CHECKSUM_START_VALUE;
+    let mut t4 = CHECKSUM_START_VALUE;
+    let mut t5 = CHECKSUM_START_VALUE;
+    let mut t6 = CHECKSUM_START_VALUE;
+    for at in (CHECKSUM_START..CHECKSUM_START + CHECKSUM_LEN).step_by(4) {
+        let c1 = match src.get(at..at + 4) {
+            Some(bytes) => u32::from_be_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]),
+            None => 0,
+        };
+        let k1 = t6.wrapping_add(c1);
+        if k1 < t6 {
+            t4 = t4.wrapping_add(1);
+        }
+        t6 = k1;
+        t3 ^= c1;
+        let k1 = c1.rotate_left(c1 & 0x1F);
+        t5 = t5.wrapping_add(k1);
+        if c1 < t2 {
+            t2 ^= k1;
+        } else {
+            t2 ^= t6 ^ c1;
+        }
+        t1 = t1.wrapping_add(c1 ^ t5);
+    }
+    Some([t6 ^ t4 ^ t3, t5 ^ t2 ^ t1])
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -213,6 +255,21 @@ mod tests {
         let mut z64 = [0x80, 0x37, 0x12, 0x40];
         ByteOrder::BigEndian.normalize(&mut z64);
         assert_eq!(z64, [0x80, 0x37, 0x12, 0x40]);
+    }
+
+    #[test]
+    fn check_codes_match_the_ipl3_algorithm() {
+        assert_eq!(
+            check_code(&[0; 0x1000]),
+            Some([0xF8CA_4DDC, 0xF8CA_4DDC_u32.wrapping_mul(262_145)])
+        );
+        let mut rom = vec![0_u8; 0x100C];
+        rom[0x1000..0x1004].copy_from_slice(&0x1234_5678_u32.to_be_bytes());
+        rom[0x1004..0x1008].copy_from_slice(&0x9ABC_DEF0_u32.to_be_bytes());
+        rom[0x1008..0x100C].copy_from_slice(&0xDEAD_BEEF_u32.to_be_bytes());
+        assert_eq!(check_code(&rom), Some([0xD24C_7456, 0x0C10_A685]));
+        assert_eq!(check_code(&[]), None);
+        assert_eq!(check_code(&[0; 0x1001]), None);
     }
 
     #[test]
