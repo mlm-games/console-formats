@@ -161,12 +161,12 @@ impl<'a> VertexBuffer<'a> {
     ) -> Result<Self, BrresError> {
         let header = bytes::slice_at(src, at, 0x20).ok_or(BrresError::Truncated { at })?;
         let word = |offset: usize| -> Result<u32, BrresError> {
-            if big {
+            let value = if big {
                 bytes::be32_at(header, offset)
             } else {
                 bytes::le32_at(header, offset)
-            }
-            .ok_or(BrresError::Truncated { at })
+            };
+            value.ok_or(BrresError::Truncated { at })
         };
         let data_offset = word(8)? as i32;
         let index = word(0x10)?;
