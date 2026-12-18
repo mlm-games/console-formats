@@ -13,10 +13,11 @@ out-of-bounds read.
   FIFO `.dff` container (`dff`).
 - `wii/` — Wii: the U8 archive (`arc`), TPL textures (`tpl`), and BRRES
   resources with their index groups and TEX0 textures (`brres`).
-- `wiiu/` — Wii U: BFFNT fonts (`bffnt`), NW4F layout files (`bflyt`), the
-  BFRES index groups and embedded files (`bfres`), BFSTM streamed audio
-  (`bfstm`), GTX textures over the GX2 descriptor (`gtx`, `gx2`), and the WFS
-  volume header (`wfs`).
+- `wiiu/` — Wii U: BFFNT fonts (`bffnt`), BFLIM textures (`bflim`), NW4F
+  layout files (`bflyt`), the BFRES index groups and embedded files (`bfres`),
+  BFSTM streamed audio (`bfstm`), GTX textures over the GX2 descriptor (`gtx`,
+  `gx2`), and the WFS filesystem (`wfs`: volume header, directory walk, file
+  layouts).
 - `common/` — formats more than one family ships: Yaz0, SARC, AAMP, the NW4F
   resource header, and bounds-checked byte reads.
 
