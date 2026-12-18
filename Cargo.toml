@@ -22,6 +22,7 @@ gx-texture = "0.3"
 glam = "0.34"
 jpeg-decoder = "0.3"
 nod = { version = "1.4", default-features = false, features = ["compress-zstd"] }
+wiiu_swizzle = "0.3"
 
 [profile.dev]
 opt-level = 1

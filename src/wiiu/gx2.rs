@@ -5,9 +5,82 @@
 //! mip levels, format, anti-alias, usage, image size and pointer, mip size and pointer, tile
 //! mode, swizzle, alignment, pitch, 13 mip offsets, then the view fields.
 
+use wiiu_swizzle::{AaMode, Gx2Surface, SurfaceDim, SurfaceFormat, TileMode};
+
 use crate::common::bytes;
 
 pub const LEN: usize = 0x9C;
+
+#[derive(Debug)]
+pub enum Gx2Error {
+    UnsupportedFormat { format: u32 },
+    UnsupportedTileMode { tile_mode: u32 },
+    UnsupportedAa { aa: u32 },
+    UnsupportedDim { dim: u32 },
+    Swizzle { detail: String },
+}
+
+impl std::fmt::Display for Gx2Error {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::UnsupportedFormat { format } => {
+                write!(f, "GX2 surface format {format:#x} is not known")
+            }
+            Self::UnsupportedTileMode { tile_mode } => {
+                write!(f, "GX2 tile mode {tile_mode} is not known")
+            }
+            Self::UnsupportedAa { aa } => write!(f, "GX2 AA mode {aa} is not known"),
+            Self::UnsupportedDim { dim } => write!(f, "GX2 surface dimension {dim} is not known"),
+            Self::Swizzle { detail } => write!(f, "the surface could not be deswizzled: {detail}"),
+        }
+    }
+}
+
+impl std::error::Error for Gx2Error {}
+
+/// Tiled surface bytes to linear order, for the base mip of the first slice.
+///
+/// Block-compressed formats address 4x4 blocks, which `wiiu_swizzle` derives from the GX2
+/// format; `mipmaps` is the mip data block, empty when the texture has one level.
+pub fn deswizzle(
+    texture: &TextureDescriptor,
+    image: &[u8],
+    mipmaps: &[u8],
+) -> Result<Vec<u8>, Gx2Error> {
+    let format = SurfaceFormat::from_repr(texture.format).ok_or(Gx2Error::UnsupportedFormat {
+        format: texture.format,
+    })?;
+    let tile_mode =
+        TileMode::from_repr(texture.tile_mode).ok_or(Gx2Error::UnsupportedTileMode {
+            tile_mode: texture.tile_mode,
+        })?;
+    let aa = AaMode::from_repr(texture.anti_alias).ok_or(Gx2Error::UnsupportedAa {
+        aa: texture.anti_alias,
+    })?;
+    let dim = SurfaceDim::from_repr(texture.dimension).ok_or(Gx2Error::UnsupportedDim {
+        dim: texture.dimension,
+    })?;
+    let surface = Gx2Surface {
+        dim,
+        width: texture.width,
+        height: texture.height,
+        depth_or_array_layers: texture.depth.max(1),
+        mipmap_count: texture.mip_levels.max(1),
+        format,
+        aa,
+        usage: texture.usage,
+        image_data: image,
+        mipmap_data: mipmaps,
+        tile_mode,
+        swizzle: texture.swizzle,
+        alignment: texture.alignment,
+        pitch: texture.pitch,
+        mipmap_offsets: texture.mip_offsets,
+    };
+    surface.deswizzle().map_err(|error| Gx2Error::Swizzle {
+        detail: error.to_string(),
+    })
+}
 
 #[derive(Debug, Clone, Copy)]
 pub struct TextureDescriptor {
@@ -83,6 +156,23 @@ impl TextureDescriptor {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn linear_surfaces_deswizzle_unchanged() {
+        let mut src = vec![0_u8; LEN];
+        src[0x00..0x04].copy_from_slice(&1_u32.to_be_bytes());
+        src[0x04..0x08].copy_from_slice(&4_u32.to_be_bytes());
+        src[0x08..0x0C].copy_from_slice(&4_u32.to_be_bytes());
+        src[0x0C..0x10].copy_from_slice(&1_u32.to_be_bytes());
+        src[0x10..0x14].copy_from_slice(&1_u32.to_be_bytes());
+        src[0x14..0x18].copy_from_slice(&0x1A_u32.to_be_bytes());
+        src[0x1C..0x20].copy_from_slice(&1_u32.to_be_bytes());
+        src[0x30..0x34].copy_from_slice(&1_u32.to_be_bytes());
+        src[0x3C..0x40].copy_from_slice(&4_u32.to_be_bytes());
+        let descriptor = TextureDescriptor::parse(&src, 0).unwrap();
+        let data: Vec<u8> = (0..64).map(|value| value as u8).collect();
+        assert_eq!(deswizzle(&descriptor, &data, &[]).unwrap(), data);
+    }
 
     #[test]
     fn reads_the_field_table() {

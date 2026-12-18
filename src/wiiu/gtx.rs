@@ -53,6 +53,11 @@ pub struct Gtx<'a> {
 }
 
 impl<'a> Gtx<'a> {
+    /// The image and mipmaps in linear order (`wiiu_swizzle`).
+    pub fn deswizzle(&self) -> Result<Vec<u8>, super::gx2::Gx2Error> {
+        super::gx2::deswizzle(&self.texture, self.image, self.mipmaps)
+    }
+
     pub fn parse(src: &'a [u8]) -> Result<Self, GtxError> {
         let magic = src.get(..4).ok_or(GtxError::Truncated { at: 0 })?;
         if magic != &MAGIC[..] {
