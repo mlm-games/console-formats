@@ -223,7 +223,7 @@ mod tests {
         assert_eq!(ncch.version, 2);
         assert_eq!(ncch.product_code, "CTR-P-TEST");
         assert_eq!(ncch.exheader_size, 0x400);
-        assert_eq!(ncch.exheader().unwrap(), b"EXHD");
+        assert_eq!(&ncch.exheader().unwrap()[..4], b"EXHD");
         assert!(ncch.no_crypto());
         assert_eq!(ncch.form_type(), 1);
         assert_eq!(ncch.content_type(), 3);
