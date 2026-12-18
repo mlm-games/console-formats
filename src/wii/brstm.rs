@@ -70,16 +70,16 @@ impl<'a> Brstm<'a> {
     pub fn parse(src: &'a [u8]) -> Result<Self, BrstmError> {
         let magic = src.get(..4).ok_or(BrstmError::Truncated { at: 0 })?;
         if magic != &MAGIC[..] {
-            return Err(BrstrmError::BadMagic {
+            return Err(BrstmError::BadMagic {
                 actual: [magic[0], magic[1], magic[2], magic[3]],
             });
         }
         if src.len() < 0x10 {
-            return Err(BrstrmError::Truncated { at: 4 });
+            return Err(BrstmError::Truncated { at: 4 });
         }
         let order = [src[4], src[5]];
         if order != [0xFE, 0xFF] && order != [0xFF, 0xFE] {
-            return Err(BrstrmError::BadByteOrder { actual: order });
+            return Err(BrstmError::BadByteOrder { actual: order });
         }
         let big = order == [0xFE, 0xFF];
         let u16_at = |at: usize| {
