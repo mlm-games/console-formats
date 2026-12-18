@@ -246,8 +246,7 @@ impl<'a> Bfstm<'a> {
                         detail: "channel info out of range",
                     })?;
                 let coefs_at = read_32_at(channel_at, 4, big)
-                    .and_then(|offset| 4_usize.checked_add(offset as usize))
-                    .and_then(|at| channel_at.get(at..))
+                    .and_then(|offset| channel_at.get(offset as usize..))
                     .ok_or(BfstmError::BadSection {
                         id: INFO_ID,
                         at: info_offset,

@@ -638,7 +638,7 @@ impl<'a> Wfs<'a> {
             });
         }
         let block = self.block(entry.block)?;
-        let base = 0x2B + (usize::from(metadata.filename_length) + 7) / 8;
+        let base = entry.offset + 0x2B + (usize::from(metadata.filename_length) + 7) / 8;
         let allocation_size = 1usize
             .checked_shl(u32::from(metadata.metadata_log2_size))
             .ok_or(WfsError::BadFile {
@@ -904,7 +904,7 @@ mod tests {
             Err(WfsError::BadBlockSize { .. })
         ));
         let mut bytes = fixture();
-        bytes[FRAGMENTS_COUNT_AT + 3] = 0xFF;
+        bytes[FRAGMENTS_COUNT_AT] = 0xFF;
         assert!(matches!(
             Wfs::parse(&bytes),
             Err(WfsError::BadHeader { .. })

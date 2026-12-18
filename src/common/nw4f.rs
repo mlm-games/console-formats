@@ -46,6 +46,8 @@ pub struct Block<'a> {
     pub tag: [u8; 4],
     /// The block payload after its `{ tag, size }` header.
     pub data: &'a [u8],
+    /// The payload's offset in the file.
+    pub at: usize,
 }
 
 impl<'a> Block<'a> {
@@ -150,6 +152,7 @@ impl<'a> ResourceFile<'a> {
         Some(Block {
             tag: [tag[0], tag[1], tag[2], tag[3]],
             data: self.data.get(at + BLOCK_HEADER_LEN..end)?,
+            at: at + BLOCK_HEADER_LEN,
         })
     }
 
