@@ -280,7 +280,7 @@ impl<'a> Object<'a> {
         };
         let relative = |field: usize| -> Result<usize, BrresError> {
             let value = word(field)? as i32;
-            let target = field as i64 + i64::from(value);
+            let target = at as i64 + field as i64 + i64::from(value);
             if target < 0 || target as usize >= src.len() {
                 return Err(BrresError::BadHeader {
                     at,
