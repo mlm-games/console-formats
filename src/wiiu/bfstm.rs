@@ -331,11 +331,12 @@ mod tests {
     use super::*;
 
     const INFO_AT: usize = 0x40;
-    const INFO_SIZE: usize = 0x60;
+    const INFO_SIZE: usize = 0x100;
     const DATA_AT: usize = INFO_AT + INFO_SIZE;
     const DATA_SIZE: usize = 0x30;
+    const CHANNEL_TABLE_OFFSET: usize = 0x80;
 
-    fn fixture() -> Vec<u8> {
+    fn fixture(codec: u8) -> Vec<u8> {
         let file_size = DATA_AT + DATA_SIZE;
         let mut out = vec![0_u8; file_size];
         out[0..4].copy_from_slice(&MAGIC);
@@ -355,11 +356,24 @@ mod tests {
         out[INFO_AT..INFO_AT + 4].copy_from_slice(&INFO_MAGIC);
         out[INFO_AT + 4..INFO_AT + 8].copy_from_slice(&(INFO_SIZE as u32).to_be_bytes());
         let stream = INFO_AT + INFO_STREAM_AT;
-        out[stream] = 1;
+        out[stream] = codec;
         out[stream + 2] = 1;
         out[stream + 4..stream + 8].copy_from_slice(&32000_u32.to_be_bytes());
         out[stream + 0xC..stream + 0x10].copy_from_slice(&4_u32.to_be_bytes());
         out[stream + 0x14..stream + 0x18].copy_from_slice(&8_u32.to_be_bytes());
+        if codec == 2 {
+            let table = INFO_AT + 8 + CHANNEL_TABLE_OFFSET;
+            out[INFO_AT + INFO_CHANNEL_TABLE_AT..INFO_AT + INFO_CHANNEL_TABLE_AT + 4]
+                .copy_from_slice(&(CHANNEL_TABLE_OFFSET as u32).to_be_bytes());
+            out[table + 8..table + 12].copy_from_slice(&0x10_u32.to_be_bytes());
+            let record = table + 0x10;
+            out[record + 4..record + 8].copy_from_slice(&8_u32.to_be_bytes());
+            let coefs = record + 8;
+            for index in 0..16 {
+                let value = (index as i16) * 10;
+                out[coefs + index * 2..coefs + index * 2 + 2].copy_from_slice(&value.to_be_bytes());
+            }
+        }
         out[DATA_AT..DATA_AT + 4].copy_from_slice(&DATA_MAGIC);
         out[DATA_AT + 4..DATA_AT + 8].copy_from_slice(&(DATA_SIZE as u32).to_be_bytes());
         for (index, byte) in out[DATA_AT + DATA_HEADER_LEN..].iter_mut().enumerate() {
@@ -370,7 +384,7 @@ mod tests {
 
     #[test]
     fn reads_stream_info() {
-        let bytes = fixture();
+        let bytes = fixture(1);
         let bfstm = Bfstm::parse(&bytes).unwrap();
         assert_eq!(bfstm.info.codec, Codec::Pcm16);
         assert!(!bfstm.info.looped);
@@ -384,24 +398,33 @@ mod tests {
     }
 
     #[test]
+    fn reads_dsp_channel_coefficients() {
+        let bytes = fixture(2);
+        let bfstm = Bfstm::parse(&bytes).unwrap();
+        assert_eq!(bfstm.info.codec, Codec::DspAdpcm);
+        assert_eq!(bfstm.info.coefs.len(), 1);
+        assert_eq!(bfstm.info.coefs[0][1], 10);
+    }
+
+    #[test]
     fn malformed_files_are_errors() {
         assert!(matches!(
             Bfstm::parse(b"FSTM"),
             Err(BfstmError::Truncated { .. })
         ));
-        let mut bytes = fixture();
+        let mut bytes = fixture(1);
         bytes[0] = 0;
         assert!(matches!(
             Bfstm::parse(&bytes),
             Err(BfstmError::BadMagic { .. })
         ));
-        let mut bytes = fixture();
+        let mut bytes = fixture(1);
         bytes[4..6].copy_from_slice(&[0, 0]);
         assert!(matches!(
             Bfstm::parse(&bytes),
             Err(BfstmError::BadByteOrder { .. })
         ));
-        let mut bytes = fixture();
+        let mut bytes = fixture(1);
         let entry = SECTION_TABLE_AT;
         bytes[entry + 4..entry + 8].copy_from_slice(&0xFFFF_u32.to_be_bytes());
         assert!(matches!(

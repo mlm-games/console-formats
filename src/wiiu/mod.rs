@@ -6,3 +6,4 @@ pub mod bfres;
 pub mod bfstm;
 pub mod gtx;
 pub mod gx2;
+pub mod wfs;
