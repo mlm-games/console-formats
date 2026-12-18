@@ -88,20 +88,18 @@ impl<'a> Dsp<'a> {
         let start_address = bytes::be32_at(src, 0x10).ok_or(DspError::Truncated { at: 0x10 })?;
         let end_address = bytes::be32_at(src, 0x14).ok_or(DspError::Truncated { at: 0x14 })?;
         let current_address = bytes::be32_at(src, 0x18).ok_or(DspError::Truncated { at: 0x18 })?;
-        let channel_count = bytes::be16_at(src, CHANNEL_COUNT_AT)
-            .ok_or(DspError::Truncated {
-                at: CHANNEL_COUNT_AT,
-            })? as i16;
+        let channel_count = bytes::be16_at(src, CHANNEL_COUNT_AT).ok_or(DspError::Truncated {
+            at: CHANNEL_COUNT_AT,
+        })? as i16;
         let channel_count = if channel_count < 1 {
             1
         } else {
             channel_count as usize
         };
-        let frames_per_interleave = bytes::be16_at(src, FRAMES_PER_INTERLEAVE_AT).ok_or(
-            DspError::Truncated {
+        let frames_per_interleave =
+            bytes::be16_at(src, FRAMES_PER_INTERLEAVE_AT).ok_or(DspError::Truncated {
                 at: FRAMES_PER_INTERLEAVE_AT,
-            },
-        )?;
+            })?;
         let headers_len = channel_count
             .checked_mul(HEADER_LEN)
             .ok_or(DspError::BadHeader {
@@ -121,15 +119,16 @@ impl<'a> Dsp<'a> {
             }
             channels.push(DspChannel {
                 coefficients,
-                gain: bytes::be16_at(src, at + GAIN_AT).ok_or(DspError::Truncated {
-                    at: at + GAIN_AT,
-                })? as i16,
+                gain: bytes::be16_at(src, at + GAIN_AT)
+                    .ok_or(DspError::Truncated { at: at + GAIN_AT })? as i16,
                 start: AdpcmContext::parse(src, at + START_CONTEXT_AT)?,
                 loop_context: AdpcmContext::parse(src, at + LOOP_CONTEXT_AT)?,
             });
         }
         let interleave = usize::from(frames_per_interleave) * FRAME_LEN;
-        let data = src.get(headers_len..).ok_or(DspError::Truncated { at: headers_len })?;
+        let data = src
+            .get(headers_len..)
+            .ok_or(DspError::Truncated { at: headers_len })?;
         let byte_count = samples_to_bytes(sample_count).ok_or(DspError::BadHeader {
             at: 0,
             detail: "sample count overflows",
@@ -212,11 +211,8 @@ impl<'a> Dsp<'a> {
                     history1: channel.start.history1,
                     history2: channel.start.history2,
                 };
-                let mut samples = audio::dsp_adpcm_decode_with_history(
-                    &data,
-                    &channel.coefficients,
-                    history,
-                );
+                let mut samples =
+                    audio::dsp_adpcm_decode_with_history(&data, &channel.coefficients, history);
                 samples.truncate(count);
                 samples
             })
@@ -269,10 +265,7 @@ mod tests {
         assert_eq!(dsp.channels[0].coefficients[0], 0x800);
         let decoded = dsp.decode();
         assert_eq!(decoded.len(), 1);
-        assert_eq!(
-            decoded[0],
-            [1, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2]
-        );
+        assert_eq!(decoded[0], [1, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2]);
     }
 
     #[test]
@@ -298,6 +291,9 @@ mod tests {
             Err(DspError::Truncated { .. })
         ));
         let bytes = fixture(2, 0, &[]);
-        assert!(matches!(Dsp::parse(&bytes), Err(DspError::BadHeader { .. })));
+        assert!(matches!(
+            Dsp::parse(&bytes),
+            Err(DspError::BadHeader { .. })
+        ));
     }
 }

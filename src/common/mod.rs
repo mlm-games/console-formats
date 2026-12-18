@@ -3,6 +3,7 @@
 pub mod aamp;
 pub mod audio;
 pub mod bytes;
+pub mod dsp;
 pub mod nw4f;
 pub mod sarc;
 pub mod yay0;

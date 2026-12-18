@@ -10,7 +10,7 @@
 //! [`wii`] is Wii,
 //! [`wiiu`] is Wii U (WUD/WUX disc images, NW4F layout files, GX2 textures),
 //! and [`common`] holds what more than one family ships (Yaz0/Yay0, SARC,
-//! AAMP, DSP-ADPCM, the NW4F resource header).
+//! AAMP, DSP audio and its ADPCM codec, the NW4F resource header).
 //!
 //! Parsers have no rendering or game types.
 

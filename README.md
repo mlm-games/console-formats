@@ -26,8 +26,9 @@ out-of-bounds read.
   BFSTM streamed audio (`bfstm`), GTX textures over the GX2 descriptor (`gtx`,
   `gx2`), and the WFS filesystem (`wfs`: volume header, directory walk, file
   layouts).
-- `common/` — formats more than one family ships: Yaz0/Yay0, SARC, AAMP, the
-  DSP-ADPCM codec, the NW4F resource header, and bounds-checked byte reads.
+- `common/` — formats more than one family ships: Yaz0/Yay0, SARC, AAMP, DSP
+  audio with its ADPCM codec (`dsp`), the NW4F resource header, and
+  bounds-checked byte reads.
 
 ## Features
 
