@@ -7,7 +7,8 @@ out-of-bounds read.
 ## Layout
 
 - `ctr/` — 3DS: the NCSD cartridge image (`ncsd`) and NCCH content
-  containers (`ncch`), header and region metadata.
+  containers (`ncch`), header and region metadata, and SMDH icons and titles
+  (`smdh`).
 - `gc/` — GameCube: disc image + FST (`disc`, via `nod` for RVZ containers),
   Yaz0/RARC/REL archives (`archive`), J3D animation chunks and vertex-format
   tables (`j3d`), J2D pane layouts (`j2d`), DZS stage tables (`dzs`), THP

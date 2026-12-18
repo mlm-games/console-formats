@@ -1,5 +1,7 @@
 use console_formats::common::{aamp::Aamp, audio, nw4f::ResourceFile, sarc::Sarc, yay0, yaz0};
-use console_formats::ctr::{cia::Cia, exefs::Exefs, ncch::Ncch, ncsd::Ncsd, romfs::RomFs};
+use console_formats::ctr::{
+    cia::Cia, exefs::Exefs, ncch::Ncch, ncsd::Ncsd, romfs::RomFs, smdh::Smdh,
+};
 use console_formats::n64::{audio::Aifc, rom::RomHeader, tex};
 use console_formats::wii::{
     arc::U8,
@@ -46,6 +48,7 @@ fn feed(data: &[u8]) {
     let _ = Ncch::parse(data);
     let _ = Ncsd::parse(data);
     let _ = RomFs::parse(data);
+    let _ = Smdh::parse(data);
     let _ = Aifc::parse(data);
     let _ = RomHeader::parse(data);
     let _ = tex::decode(tex::TexFmt::Rgba16, 8, 8, data, &[]);

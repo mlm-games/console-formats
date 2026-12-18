@@ -1,7 +1,8 @@
 //! Readers for console game formats, organised by platform.
 //!
 //! Each platform module owns the on-disc formats of one console family purely
-//! as data: [`ctr`] is the 3DS (NCSD/NCCH containers), [`gc`] is GameCube
+//! as data: [`ctr`] is the 3DS (NCSD/NCCH containers, SMDH metadata), [`gc`]
+//! is GameCube
 //! (disc/FST, RARC/Yaz0 archives, J3D animation chunks, J2D panes, DZS stage
 //! tables, THP movies, BTI/GX textures, and the Dolphin FIFO `.dff` container),
 //! [`n64`] is Nintendo 64 (ROM header and byte orders, RDP texture formats,
