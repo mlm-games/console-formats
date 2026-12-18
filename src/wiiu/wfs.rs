@@ -706,7 +706,13 @@ impl<'a> Wfs<'a> {
                 let within = index % 8;
                 let item = items_start + (count - 1 - cluster) * item_len;
                 let base_number = u32_at(block, item)?;
-                let number = base_number + (within as u32) * 8;
+                let number =
+                    base_number
+                        .checked_add((within as u32) * 8)
+                        .ok_or(WfsError::BadFile {
+                            at: item,
+                            detail: "data block number overflow",
+                        })?;
                 let take = (file_size - offset).min(large);
                 let data = self.block_bytes(number, large)?;
                 out.extend_from_slice(&data[..take]);
@@ -727,6 +733,12 @@ impl<'a> Wfs<'a> {
                     break;
                 }
             }
+        }
+        if out.len() != file_size {
+            return Err(WfsError::BadFile {
+                at: entry.offset,
+                detail: "file data shorter than its size",
+            });
         }
         Ok(out)
     }
