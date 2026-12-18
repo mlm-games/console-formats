@@ -7,7 +7,9 @@
 //! at 0x20, loop flag 0x21, channels 0x22, region count 0x23, sample rate 0x24, loop start 0x28,
 //! sample count 0x2C, interleave block size 0x34 and last block size 0x44; the channel table
 //! offset is at 0x1C relative to INFO + 8, and DSP-ADPCM channels point at their coefficient
-//! tables through it. Sample data starts 0x20 bytes into DATA.
+//! tables through it. Sample data starts 0x20 bytes into DATA. The region count is at INFO +
+//! 0x23 and the REGN section (id 0x4003) holds 0x100-byte region entries from 0x20: the sample
+//! range and, per channel, a 6-byte ADPCM history record.
 
 use crate::common::bytes;
 
@@ -19,9 +21,16 @@ const SECTION_ENTRY_LEN: usize = 0xC;
 const SECTION_TABLE_AT: usize = 0x14;
 const INFO_ID: u16 = 0x4000;
 const DATA_ID: u16 = 0x4002;
+const REGN_ID: u16 = 0x4003;
+const REGN_MAGIC: [u8; 4] = *b"REGN";
 const INFO_STREAM_AT: usize = 0x20;
 const INFO_CHANNEL_TABLE_AT: usize = 0x1C;
+const INFO_REGION_COUNT_AT: usize = INFO_STREAM_AT + 3;
 const DATA_HEADER_LEN: usize = 0x20;
+const REGION_HEADER_LEN: usize = 0x20;
+const REGION_LEN: usize = 0x100;
+const REGION_ADPCM_AT: usize = 0x08;
+const REGION_CHANNEL_LEN: usize = 0x06;
 
 pub use crate::common::audio::Codec;
 
@@ -30,7 +39,7 @@ pub struct Info<'a> {
     pub codec: Codec,
     pub looped: bool,
     pub channels: u8,
-    pub regions: u8,
+    pub region_count: u8,
     pub sample_rate: u32,
     pub loop_start: u32,
     pub samples: u32,
@@ -38,7 +47,23 @@ pub struct Info<'a> {
     pub last_block_size: u32,
     /// Sixteen DSP-ADPCM coefficients per channel, empty for other codecs.
     pub coefs: Vec<[i16; 16]>,
+    /// The REGN regions, if the file has any.
+    pub regions: Vec<Region>,
     info: &'a [u8],
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct ChannelState {
+    pub predictor: i16,
+    pub history1: i16,
+    pub history2: i16,
+}
+
+#[derive(Debug)]
+pub struct Region {
+    pub sample_start: i32,
+    pub sample_end: i32,
+    pub channels: Vec<ChannelState>,
 }
 
 #[derive(Debug)]
@@ -148,6 +173,7 @@ impl<'a> Bfstm<'a> {
             })?;
         let mut info_at = None;
         let mut data_at = None;
+        let mut regn_at = None;
         for index in 0..section_count {
             let entry = SECTION_TABLE_AT + index * SECTION_ENTRY_LEN;
             let id = u16_at(entry).ok_or(BfstmError::Truncated { at: entry })?;
@@ -164,6 +190,7 @@ impl<'a> Bfstm<'a> {
             match id {
                 INFO_ID => info_at = Some((offset, size)),
                 DATA_ID => data_at = Some((offset, size)),
+                REGN_ID => regn_at = Some((offset, size)),
                 _ => {}
             }
         }
@@ -197,7 +224,7 @@ impl<'a> Bfstm<'a> {
         let codec = Codec::from_id(info[INFO_STREAM_AT]);
         let looped = info[INFO_STREAM_AT + 1] != 0;
         let channels = info[INFO_STREAM_AT + 2];
-        let regions = info[INFO_STREAM_AT + 3];
+        let region_count = info[INFO_REGION_COUNT_AT];
         let read_u32 = |at: usize| {
             if big {
                 bytes::be32_at(info, at)
@@ -271,18 +298,64 @@ impl<'a> Bfstm<'a> {
                 at: data_offset,
                 detail: "DATA header truncated",
             })?;
+        let mut regions = Vec::new();
+        if let Some((offset, size)) = regn_at {
+            let section = bytes::slice_at(src, offset, size).ok_or(BfstmError::BadSection {
+                id: REGN_ID,
+                at: offset,
+                detail: "REGN section out of range",
+            })?;
+            if section.get(..4) != Some(&REGN_MAGIC[..]) {
+                return Err(BfstmError::BadSection {
+                    id: REGN_ID,
+                    at: offset,
+                    detail: "missing REGN magic",
+                });
+            }
+            let entries_len = usize::from(region_count).checked_mul(REGION_LEN).ok_or(
+                BfstmError::BadSection {
+                    id: REGN_ID,
+                    at: offset,
+                    detail: "region count overflows",
+                },
+            )?;
+            let entries = bytes::slice_at(section, REGION_HEADER_LEN, entries_len).ok_or(
+                BfstmError::BadSection {
+                    id: REGN_ID,
+                    at: offset,
+                    detail: "region entries truncated",
+                },
+            )?;
+            for entry in entries.chunks_exact(REGION_LEN) {
+                let mut states = Vec::with_capacity(usize::from(channels));
+                for channel in 0..usize::from(channels) {
+                    let at = REGION_ADPCM_AT + channel * REGION_CHANNEL_LEN;
+                    states.push(ChannelState {
+                        predictor: read_16_at(entry, at, big).unwrap_or(0),
+                        history1: read_16_at(entry, at + 2, big).unwrap_or(0),
+                        history2: read_16_at(entry, at + 4, big).unwrap_or(0),
+                    });
+                }
+                regions.push(Region {
+                    sample_start: read_32_at(entry, 0, big).unwrap_or(0) as i32,
+                    sample_end: read_32_at(entry, 4, big).unwrap_or(0) as i32,
+                    channels: states,
+                });
+            }
+        }
         Ok(Self {
             info: Info {
                 codec,
                 looped,
                 channels,
-                regions,
+                region_count,
                 sample_rate,
                 loop_start,
                 samples,
                 block_size,
                 last_block_size,
                 coefs,
+                regions,
                 info,
             },
             data,
@@ -321,17 +394,19 @@ mod tests {
     const INFO_SIZE: usize = 0x100;
     const DATA_AT: usize = INFO_AT + INFO_SIZE;
     const DATA_SIZE: usize = 0x30;
+    const REGN_AT: usize = DATA_AT + DATA_SIZE;
+    const REGN_SIZE: usize = 0x20 + 0x100;
     const CHANNEL_TABLE_OFFSET: usize = 0x80;
 
     fn fixture(codec: u8) -> Vec<u8> {
-        let file_size = DATA_AT + DATA_SIZE;
+        let file_size = REGN_AT + REGN_SIZE;
         let mut out = vec![0_u8; file_size];
         out[0..4].copy_from_slice(&MAGIC);
         out[4..6].copy_from_slice(&[0xFE, 0xFF]);
         out[6..8].copy_from_slice(&(HEADER_LEN as u16).to_be_bytes());
         out[8..12].copy_from_slice(&0x0000_0400_u32.to_be_bytes());
         out[0xC..0x10].copy_from_slice(&(file_size as u32).to_be_bytes());
-        out[0x10..0x12].copy_from_slice(&2_u16.to_be_bytes());
+        out[0x10..0x12].copy_from_slice(&3_u16.to_be_bytes());
         let entry = SECTION_TABLE_AT;
         out[entry..entry + 2].copy_from_slice(&INFO_ID.to_be_bytes());
         out[entry + 4..entry + 8].copy_from_slice(&(INFO_AT as u32).to_be_bytes());
@@ -340,11 +415,16 @@ mod tests {
         out[entry..entry + 2].copy_from_slice(&DATA_ID.to_be_bytes());
         out[entry + 4..entry + 8].copy_from_slice(&(DATA_AT as u32).to_be_bytes());
         out[entry + 8..entry + 12].copy_from_slice(&(DATA_SIZE as u32).to_be_bytes());
+        let entry = SECTION_TABLE_AT + 2 * SECTION_ENTRY_LEN;
+        out[entry..entry + 2].copy_from_slice(&REGN_ID.to_be_bytes());
+        out[entry + 4..entry + 8].copy_from_slice(&(REGN_AT as u32).to_be_bytes());
+        out[entry + 8..entry + 12].copy_from_slice(&(REGN_SIZE as u32).to_be_bytes());
         out[INFO_AT..INFO_AT + 4].copy_from_slice(&INFO_MAGIC);
         out[INFO_AT + 4..INFO_AT + 8].copy_from_slice(&(INFO_SIZE as u32).to_be_bytes());
         let stream = INFO_AT + INFO_STREAM_AT;
         out[stream] = codec;
         out[stream + 2] = 1;
+        out[stream + 3] = 1;
         out[stream + 4..stream + 8].copy_from_slice(&32000_u32.to_be_bytes());
         out[stream + 0xC..stream + 0x10].copy_from_slice(&4_u32.to_be_bytes());
         out[stream + 0x14..stream + 0x18].copy_from_slice(&8_u32.to_be_bytes());
@@ -363,9 +443,23 @@ mod tests {
         }
         out[DATA_AT..DATA_AT + 4].copy_from_slice(&DATA_MAGIC);
         out[DATA_AT + 4..DATA_AT + 8].copy_from_slice(&(DATA_SIZE as u32).to_be_bytes());
-        for (index, byte) in out[DATA_AT + DATA_HEADER_LEN..].iter_mut().enumerate() {
+        for (index, byte) in out[DATA_AT + DATA_HEADER_LEN..DATA_AT + DATA_SIZE]
+            .iter_mut()
+            .enumerate()
+        {
             *byte = index as u8;
         }
+        out[REGN_AT..REGN_AT + 4].copy_from_slice(&REGN_MAGIC);
+        out[REGN_AT + 4..REGN_AT + 8].copy_from_slice(&(REGN_SIZE as u32).to_be_bytes());
+        let region = REGN_AT + REGION_HEADER_LEN;
+        out[region..region + 4].copy_from_slice(&0_u32.to_be_bytes());
+        out[region + 4..region + 8].copy_from_slice(&15_u32.to_be_bytes());
+        out[region + REGION_ADPCM_AT..region + REGION_ADPCM_AT + 2]
+            .copy_from_slice(&1_i16.to_be_bytes());
+        out[region + REGION_ADPCM_AT + 2..region + REGION_ADPCM_AT + 4]
+            .copy_from_slice(&2_i16.to_be_bytes());
+        out[region + REGION_ADPCM_AT + 4..region + REGION_ADPCM_AT + 6]
+            .copy_from_slice(&3_i16.to_be_bytes());
         out
     }
 
@@ -391,6 +485,20 @@ mod tests {
         assert_eq!(bfstm.info.codec, Codec::DspAdpcm);
         assert_eq!(bfstm.info.coefs.len(), 1);
         assert_eq!(bfstm.info.coefs[0][1], 10);
+    }
+
+    #[test]
+    fn reads_region_entries() {
+        let bytes = fixture(2);
+        let bfstm = Bfstm::parse(&bytes).unwrap();
+        assert_eq!(bfstm.info.region_count, 1);
+        assert_eq!(bfstm.info.regions.len(), 1);
+        let region = &bfstm.info.regions[0];
+        assert_eq!((region.sample_start, region.sample_end), (0, 15));
+        assert_eq!(region.channels.len(), 1);
+        assert_eq!(region.channels[0].predictor, 1);
+        assert_eq!(region.channels[0].history1, 2);
+        assert_eq!(region.channels[0].history2, 3);
     }
 
     #[test]
