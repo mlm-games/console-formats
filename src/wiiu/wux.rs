@@ -122,6 +122,22 @@ impl<'a> Wux<'a> {
         bytes::slice_at(self.data, at, size)
     }
 
+    /// The disc bytes at a range, read across stored sectors. `None` when the
+    /// range runs past the end of the image.
+    pub fn read(&self, offset: u64, len: usize) -> Option<Vec<u8>> {
+        let size = u64::from(self.sector_size);
+        let mut out = Vec::with_capacity(len);
+        let mut at = offset;
+        while out.len() < len {
+            let sector = self.sector(at / size)?;
+            let within = (at % size) as usize;
+            let take = (sector.len() - within).min(len - out.len());
+            out.extend_from_slice(sector.get(within..within + take)?);
+            at += take as u64;
+        }
+        Some(out)
+    }
+
     /// The bytes of a disc sector, cut short for the last one.
     pub fn sector(&self, sector: u64) -> Option<&'a [u8]> {
         let stored = self.stored_sector(self.stored_index(sector)?)?;
@@ -167,6 +183,11 @@ mod tests {
         assert_eq!(wux.sector(2), Some(&[0xAA_u8; 0x80][..]));
         assert_eq!(wux.sector(3), None);
         assert_eq!(wux.stored_sector(2), None);
+        let read = wux.read(0x80, 0x100).unwrap();
+        assert_eq!(&read[..0x80], &[0xAA; 0x80][..]);
+        assert_eq!(&read[0x80..], &[0xBB; 0x80][..]);
+        assert_eq!(wux.read(0x270, 0x10), Some(vec![0xAA; 0x10]));
+        assert_eq!(wux.read(0x270, 0x11), None);
     }
 
     #[test]
