@@ -38,10 +38,74 @@ pub struct Pane<'a> {
     pub height: f32,
 }
 
+#[derive(Debug, Clone, Copy)]
+pub struct TextPane<'a> {
+    pub pane: Pane<'a>,
+    pub buffer_bytes: u16,
+    pub text_bytes: u16,
+    pub material_index: u16,
+    pub font_index: u16,
+    pub position: u8,
+    pub alignment: u8,
+    pub flags: u8,
+    pub italic_ratio: f32,
+    pub text_offset: u32,
+    pub colors: [u32; 2],
+    pub font_width: f32,
+    pub font_height: f32,
+    pub character_space: f32,
+    pub line_space: f32,
+    pub text_id_offset: u32,
+    pub shadow_offset: [f32; 2],
+    pub shadow_scale: [f32; 2],
+    pub shadow_colors: [u32; 2],
+    pub shadow_italic_ratio: f32,
+}
+
+impl<'a> TextPane<'a> {
+    fn parse(data: &'a [u8], big: bool) -> Result<Self, Nw4fError> {
+        if data.len() < 0x98 {
+            return Err(Nw4fError::Truncated { at: 0x98 });
+        }
+        Ok(Self {
+            pane: Pane::parse(data, big)?,
+            buffer_bytes: u16_at(data, 0x4C, big)?,
+            text_bytes: u16_at(data, 0x4E, big)?,
+            material_index: u16_at(data, 0x50, big)?,
+            font_index: u16_at(data, 0x52, big)?,
+            position: data[0x54],
+            alignment: data[0x55],
+            flags: data[0x56],
+            italic_ratio: f32_at(data, 0x58, big)?,
+            text_offset: u32_at(data, 0x5C, big)?,
+            colors: [u32_at(data, 0x60, big)?, u32_at(data, 0x64, big)?],
+            font_width: f32_at(data, 0x68, big)?,
+            font_height: f32_at(data, 0x6C, big)?,
+            character_space: f32_at(data, 0x70, big)?,
+            line_space: f32_at(data, 0x74, big)?,
+            text_id_offset: u32_at(data, 0x78, big)?,
+            shadow_offset: [f32_at(data, 0x7C, big)?, f32_at(data, 0x80, big)?],
+            shadow_scale: [f32_at(data, 0x84, big)?, f32_at(data, 0x88, big)?],
+            shadow_colors: [u32_at(data, 0x8C, big)?, u32_at(data, 0x90, big)?],
+            shadow_italic_ratio: f32_at(data, 0x94, big)?,
+        })
+    }
+}
+
 pub struct Bflyt<'a> {
     file: ResourceFile<'a>,
     description: Option<Description<'a>>,
     panes: Vec<Pane<'a>>,
+    text_panes: Vec<TextPane<'a>>,
+}
+
+fn u16_at(data: &[u8], at: usize, big: bool) -> Result<u16, Nw4fError> {
+    let word = if big {
+        bytes::be16_at(data, at)
+    } else {
+        bytes::le16_at(data, at)
+    };
+    word.ok_or(Nw4fError::Truncated { at })
 }
 
 fn u32_at(data: &[u8], at: usize, big: bool) -> Result<u32, Nw4fError> {
@@ -132,15 +196,19 @@ impl<'a> Bflyt<'a> {
             None => None,
         };
         let mut panes = Vec::new();
+        let mut text_panes = Vec::new();
         for block in file.blocks() {
-            if block.tag == PANE_TAG {
-                panes.push(Pane::parse(block.data, big)?);
+            match &block.tag {
+                b"pan1" => panes.push(Pane::parse(block.data, big)?),
+                b"txt1" => text_panes.push(TextPane::parse(block.data, big)?),
+                _ => {}
             }
         }
         Ok(Self {
             file,
             description,
             panes,
+            text_panes,
         })
     }
 
@@ -154,6 +222,10 @@ impl<'a> Bflyt<'a> {
 
     pub fn panes(&self) -> &[Pane<'a>] {
         &self.panes
+    }
+
+    pub fn text_panes(&self) -> &[TextPane<'a>] {
+        &self.text_panes
     }
 }
 
