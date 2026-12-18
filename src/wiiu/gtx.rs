@@ -58,6 +58,12 @@ impl<'a> Gtx<'a> {
         super::gx2::deswizzle(&self.texture, self.image, self.mipmaps)
     }
 
+    /// The base mip as RGBA8, deswizzled first.
+    pub fn decode_rgba(&self) -> Result<Vec<u8>, super::gx2::Gx2Error> {
+        let linear = self.deswizzle()?;
+        super::gx2::decode_rgba(&self.texture, &linear)
+    }
+
     pub fn parse(src: &'a [u8]) -> Result<Self, GtxError> {
         let magic = src.get(..4).ok_or(GtxError::Truncated { at: 0 })?;
         if magic != &MAGIC[..] {

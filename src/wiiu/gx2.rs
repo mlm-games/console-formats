@@ -5,6 +5,7 @@
 //! mip levels, format, anti-alias, usage, image size and pointer, mip size and pointer, tile
 //! mode, swizzle, alignment, pitch, 13 mip offsets, then the view fields.
 
+use bcn_decode::{Format as BcnFormat, decode_rgba8_to_vec};
 use wiiu_swizzle::{AaMode, Gx2Surface, SurfaceDim, SurfaceFormat, TileMode};
 
 use crate::common::bytes;
@@ -18,6 +19,8 @@ pub enum Gx2Error {
     UnsupportedAa { aa: u32 },
     UnsupportedDim { dim: u32 },
     Swizzle { detail: String },
+    DataTooShort { expected: usize, actual: usize },
+    Decode { detail: String },
 }
 
 impl std::fmt::Display for Gx2Error {
@@ -32,6 +35,13 @@ impl std::fmt::Display for Gx2Error {
             Self::UnsupportedAa { aa } => write!(f, "GX2 AA mode {aa} is not known"),
             Self::UnsupportedDim { dim } => write!(f, "GX2 surface dimension {dim} is not known"),
             Self::Swizzle { detail } => write!(f, "the surface could not be deswizzled: {detail}"),
+            Self::DataTooShort { expected, actual } => {
+                write!(
+                    f,
+                    "the surface has {actual} bytes; decoding needs {expected}"
+                )
+            }
+            Self::Decode { detail } => write!(f, "the surface could not be decoded: {detail}"),
         }
     }
 }
@@ -147,9 +157,9 @@ impl TextureDescriptor {
         })
     }
 
-    /// GX2 tile mode 0 is a linear surface; every other mode is a tiled/swizzled one.
+    /// GX2 tile mode 1 is the linear layout; the other modes are tiled and swizzled.
     pub fn is_linear(&self) -> bool {
-        self.tile_mode == 0
+        self.tile_mode == 1
     }
 }
 
@@ -172,6 +182,7 @@ mod tests {
         let descriptor = TextureDescriptor::parse(&src, 0).unwrap();
         let data: Vec<u8> = (0..64).map(|value| value as u8).collect();
         assert_eq!(deswizzle(&descriptor, &data, &[]).unwrap(), data);
+        assert_eq!(decode_rgba(&descriptor, &data).unwrap(), data);
     }
 
     #[test]
@@ -191,4 +202,120 @@ mod tests {
         assert!(!descriptor.is_linear());
         assert!(TextureDescriptor::parse(&src, 1).is_none());
     }
+}
+
+fn expand_5(value: u16) -> u8 {
+    ((value << 3) | (value >> 2)) as u8
+}
+
+fn expand_6(value: u16) -> u8 {
+    ((value << 2) | (value >> 4)) as u8
+}
+
+fn expand_4(value: u16) -> u8 {
+    ((value << 4) | value) as u8
+}
+
+fn require(data: &[u8], needed: usize) -> Result<&[u8], Gx2Error> {
+    data.get(..needed).ok_or(Gx2Error::DataTooShort {
+        expected: needed,
+        actual: data.len(),
+    })
+}
+
+fn too_large() -> Gx2Error {
+    Gx2Error::Decode {
+        detail: "surface dimensions overflow".to_string(),
+    }
+}
+
+/// Linear surface bytes to RGBA8. BC1 to BC5 go through `bcn_decode`; the uncompressed formats
+/// expand their component fields in the order the GX2 format name lists them, most significant
+/// first.
+pub fn decode_rgba(texture: &TextureDescriptor, linear: &[u8]) -> Result<Vec<u8>, Gx2Error> {
+    let width = texture.width as usize;
+    let height = texture.height as usize;
+    let pixels = width.checked_mul(height).ok_or_else(too_large)?;
+    let short_bytes = pixels.checked_mul(2).ok_or_else(too_large)?;
+    let long_bytes = pixels.checked_mul(4).ok_or_else(too_large)?;
+    let bcn = match texture.format & 0x3F {
+        0x31 => Some(BcnFormat::Bc1Alpha),
+        0x32 => Some(BcnFormat::Bc2),
+        0x33 => Some(BcnFormat::Bc3),
+        0x34 if texture.format & 0x200 != 0 => Some(BcnFormat::Bc4Snorm),
+        0x34 => Some(BcnFormat::Bc4),
+        0x35 if texture.format & 0x200 != 0 => Some(BcnFormat::Bc5Snorm),
+        0x35 => Some(BcnFormat::Bc5),
+        _ => None,
+    };
+    if let Some(format) = bcn {
+        return decode_rgba8_to_vec(format, linear, width, height).map_err(|error| {
+            Gx2Error::Decode {
+                detail: error.to_string(),
+            }
+        });
+    }
+    let mut out = Vec::new();
+    match texture.format & 0x3F {
+        0x01 => {
+            for &red in require(linear, pixels)? {
+                out.extend_from_slice(&[red, 0, 0, 0xFF]);
+            }
+        }
+        0x02 => {
+            for &texel in require(linear, pixels)? {
+                out.extend_from_slice(&[
+                    expand_4(u16::from(texel >> 4)),
+                    expand_4(u16::from(texel & 0xF)),
+                    0,
+                    0xFF,
+                ]);
+            }
+        }
+        0x07 => {
+            for texel in require(linear, short_bytes)?.chunks_exact(2) {
+                out.extend_from_slice(&[texel[0], texel[1], 0, 0xFF]);
+            }
+        }
+        0x08 => {
+            for texel in require(linear, short_bytes)?.chunks_exact(2) {
+                let value = u16::from_be_bytes([texel[0], texel[1]]);
+                out.extend_from_slice(&[
+                    expand_5(value >> 11),
+                    expand_6((value >> 5) & 0x3F),
+                    expand_5(value & 0x1F),
+                    0xFF,
+                ]);
+            }
+        }
+        0x0A => {
+            for texel in require(linear, short_bytes)?.chunks_exact(2) {
+                let value = u16::from_be_bytes([texel[0], texel[1]]);
+                out.extend_from_slice(&[
+                    expand_5(value >> 11),
+                    expand_5((value >> 6) & 0x1F),
+                    expand_5((value >> 1) & 0x1F),
+                    if value & 1 != 0 { 0xFF } else { 0 },
+                ]);
+            }
+        }
+        0x0B => {
+            for texel in require(linear, short_bytes)?.chunks_exact(2) {
+                let value = u16::from_be_bytes([texel[0], texel[1]]);
+                out.extend_from_slice(&[
+                    expand_4(value >> 12),
+                    expand_4((value >> 8) & 0xF),
+                    expand_4((value >> 4) & 0xF),
+                    expand_4(value & 0xF),
+                ]);
+            }
+        }
+        0x1A => out.extend_from_slice(require(linear, long_bytes)?),
+        _ => {
+            return Err(Gx2Error::UnsupportedFormat {
+                format: texture.format,
+            });
+        }
+    }
+    Ok(out)
 }
