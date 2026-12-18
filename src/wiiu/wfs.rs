@@ -34,6 +34,7 @@ pub enum WfsError {
     BadVersion { version: u32 },
     BadHeader { at: usize, detail: &'static str },
     BadBlockSize { log2: u8 },
+    BadDirectory { at: usize, detail: &'static str },
 }
 
 impl std::fmt::Display for WfsError {
@@ -334,6 +335,267 @@ impl<'a> Wfs<'a> {
     }
 }
 
+const SUB_BLOCK_HEADER_AT: usize = 0x18;
+const SUB_BLOCK_HEADER_LEN: usize = 0x20;
+const DIRECTORY_TREE_HEADER_AT: usize = SUB_BLOCK_HEADER_AT + SUB_BLOCK_HEADER_LEN;
+const MAX_DIRECTORY_DEPTH: usize = 32;
+const MAX_TREE_DEPTH: usize = 64;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EntryKind {
+    Directory,
+    File,
+    Link,
+    Quota,
+}
+
+#[derive(Debug)]
+pub struct DirectoryEntry {
+    pub path: String,
+    pub name: String,
+    pub metadata: EntryMetadata,
+    pub kind: EntryKind,
+}
+
+impl<'a> Wfs<'a> {
+    /// Every entry under the root directory, depth first, with names restored from
+    /// their case bitmaps.
+    pub fn walk(&self) -> Result<Vec<DirectoryEntry>, WfsError> {
+        let mut out = Vec::new();
+        let mut visited = std::collections::HashSet::new();
+        self.walk_directory(
+            self.area.root_directory_block_number,
+            "",
+            &mut out,
+            &mut visited,
+            0,
+        )?;
+        Ok(out)
+    }
+
+    fn block(&self, number: u32) -> Result<&'a [u8], WfsError> {
+        if number >= self.area.blocks_count {
+            return Err(WfsError::BadDirectory {
+                at: number as usize,
+                detail: "block past the area",
+            });
+        }
+        let size = self.block_size();
+        let start = (number as usize)
+            .checked_mul(size)
+            .ok_or(WfsError::BadDirectory {
+                at: 0,
+                detail: "block offset overflow",
+            })?;
+        bytes::slice_at(self.src, start, size).ok_or(WfsError::Truncated { at: start })
+    }
+
+    fn walk_directory(
+        &self,
+        number: u32,
+        prefix: &str,
+        out: &mut Vec<DirectoryEntry>,
+        visited: &mut std::collections::HashSet<u32>,
+        depth: usize,
+    ) -> Result<(), WfsError> {
+        if depth > MAX_DIRECTORY_DEPTH {
+            return Err(WfsError::BadDirectory {
+                at: number as usize,
+                detail: "directory nests too deeply",
+            });
+        }
+        if !visited.insert(number) {
+            return Ok(());
+        }
+        let block = self.block(number)?;
+        self.walk_tree_block(block, prefix, out, visited, depth, 0)
+    }
+
+    fn walk_tree_block(
+        &self,
+        block: &'a [u8],
+        prefix: &str,
+        out: &mut Vec<DirectoryEntry>,
+        visited: &mut std::collections::HashSet<u32>,
+        directory_depth: usize,
+        tree_depth: usize,
+    ) -> Result<(), WfsError> {
+        if tree_depth > MAX_TREE_DEPTH {
+            return Err(WfsError::BadDirectory {
+                at: 0,
+                detail: "directory tree nests too deeply",
+            });
+        }
+        let root = usize::from(u16_at(block, DIRECTORY_TREE_HEADER_AT)?);
+        self.walk_tree_node(
+            block,
+            root,
+            prefix,
+            out,
+            visited,
+            directory_depth,
+            tree_depth,
+        )
+    }
+
+    fn walk_tree_node(
+        &self,
+        block: &'a [u8],
+        offset: usize,
+        prefix: &str,
+        out: &mut Vec<DirectoryEntry>,
+        visited: &mut std::collections::HashSet<u32>,
+        directory_depth: usize,
+        tree_depth: usize,
+    ) -> Result<(), WfsError> {
+        let leaf_block = u32_at(block, 0)? & MetadataBlockHeader::DIRECTORY_LEAF_TREE != 0;
+        let header = bytes::slice_at(block, offset, 2).ok_or(WfsError::BadDirectory {
+            at: offset,
+            detail: "node header out of range",
+        })?;
+        let prefix_len = usize::from(header[0]);
+        let keys_count = usize::from(header[1]);
+        let prefix_at = offset + 2;
+        let key0_at = prefix_at + prefix_len;
+        let has_leaf = keys_count > 0 && block.get(key0_at) == Some(&0);
+        let leaf_size = if leaf_block { 2 } else { 4 };
+        let mut size = 2 + prefix_len + keys_count * 3;
+        if has_leaf && leaf_size != 2 {
+            size += leaf_size - 2;
+        }
+        let node_size = size.next_power_of_two();
+        let node_end = offset
+            .checked_add(node_size)
+            .filter(|&end| end <= block.len())
+            .ok_or(WfsError::BadDirectory {
+                at: offset,
+                detail: "node past the block",
+            })?;
+        let values_base = if !leaf_block && has_leaf {
+            node_end.checked_sub(4)
+        } else {
+            node_end.checked_sub(2)
+        }
+        .ok_or(WfsError::BadDirectory {
+            at: offset,
+            detail: "node too short for its values",
+        })?;
+        let prefix_bytes =
+            bytes::slice_at(block, prefix_at, prefix_len).ok_or(WfsError::BadDirectory {
+                at: prefix_at,
+                detail: "node prefix out of range",
+            })?;
+        let node_prefix =
+            std::str::from_utf8(prefix_bytes).map_err(|_| WfsError::BadDirectory {
+                at: prefix_at,
+                detail: "node prefix is not utf-8",
+            })?;
+        let full = format!("{prefix}{node_prefix}");
+        let first = usize::from(has_leaf);
+        for index in first..keys_count {
+            let key = *block.get(key0_at + index).ok_or(WfsError::BadDirectory {
+                at: key0_at + index,
+                detail: "node key out of range",
+            })?;
+            let value_at = values_base
+                .checked_sub(index * 2)
+                .ok_or(WfsError::BadDirectory {
+                    at: values_base,
+                    detail: "node value out of range",
+                })?;
+            let value = usize::from(u16_at(block, value_at)?);
+            let child = format!("{full}{}", char::from(key));
+            if leaf_block {
+                self.walk_tree_node(
+                    block,
+                    value,
+                    &child,
+                    out,
+                    visited,
+                    directory_depth,
+                    tree_depth + 1,
+                )?;
+            } else {
+                let child_block = self.block(value as u32)?;
+                self.walk_tree_block(
+                    child_block,
+                    &child,
+                    out,
+                    visited,
+                    directory_depth,
+                    tree_depth + 1,
+                )?;
+            }
+        }
+        if has_leaf && leaf_block {
+            let metadata_at = usize::from(u16_at(block, values_base)?);
+            let metadata = entry_metadata_at(block, metadata_at)?;
+            let bitmap_at = metadata_at
+                .checked_add(0x2B)
+                .ok_or(WfsError::BadDirectory {
+                    at: metadata_at,
+                    detail: "metadata offset overflow",
+                })?;
+            let bitmap = block.get(bitmap_at..).ok_or(WfsError::BadDirectory {
+                at: bitmap_at,
+                detail: "case bitmap out of range",
+            })?;
+            if usize::from(metadata.filename_length) != full.len() {
+                return Err(WfsError::BadDirectory {
+                    at: metadata_at,
+                    detail: "name length disagrees with the key",
+                });
+            }
+            let mut name = full.into_bytes();
+            for (index, byte) in name.iter_mut().enumerate() {
+                let upper = bitmap
+                    .get(index / 8)
+                    .map(|bits| (bits >> (index % 8)) & 1 == 1)
+                    .unwrap_or(false);
+                *byte = if upper {
+                    byte.to_ascii_uppercase()
+                } else {
+                    byte.to_ascii_lowercase()
+                };
+            }
+            let name = String::from_utf8(name).map_err(|_| WfsError::BadDirectory {
+                at: metadata_at,
+                detail: "name is not utf-8",
+            })?;
+            let kind = if metadata.is_link() {
+                EntryKind::Link
+            } else if metadata.is_quota() {
+                EntryKind::Quota
+            } else if metadata.is_directory() {
+                EntryKind::Directory
+            } else {
+                EntryKind::File
+            };
+            let path = if kind == EntryKind::Directory {
+                format!("{prefix}{name}/")
+            } else {
+                format!("{prefix}{name}")
+            };
+            out.push(DirectoryEntry {
+                path: path.clone(),
+                name,
+                metadata,
+                kind,
+            });
+            if kind == EntryKind::Directory {
+                self.walk_directory(
+                    metadata.directory_block_number,
+                    &path,
+                    out,
+                    visited,
+                    directory_depth + 1,
+                )?;
+            }
+        }
+        Ok(())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -363,6 +625,49 @@ mod tests {
         out[FRAGMENTS_AT + 8..FRAGMENTS_AT + 12].copy_from_slice(&0x40_u32.to_be_bytes());
         out[FRAGMENTS_AT + 12..FRAGMENTS_AT + 16].copy_from_slice(&0xC0_u32.to_be_bytes());
         out
+    }
+
+    fn directory_fixture() -> Vec<u8> {
+        let mut out = fixture();
+        out.resize(0x4000, 0);
+        let block = 0x3000;
+        out[block..block + 4].copy_from_slice(
+            &(MetadataBlockHeader::DIRECTORY | MetadataBlockHeader::DIRECTORY_LEAF_TREE)
+                .to_be_bytes(),
+        );
+        let tree = block + DIRECTORY_TREE_HEADER_AT;
+        out[tree..tree + 2].copy_from_slice(&0x40_u16.to_be_bytes());
+        out[tree + 2..tree + 4].copy_from_slice(&1_u16.to_be_bytes());
+        let node = block + 0x40;
+        out[node] = 4;
+        out[node + 1] = 1;
+        out[node + 2..node + 6].copy_from_slice(b"test");
+        out[node + 6] = 0;
+        out[node + 14..node + 16].copy_from_slice(&0x60_u16.to_be_bytes());
+        let metadata = block + 0x60;
+        out[metadata + 0x2A] = 4;
+        out[metadata + 0x2B] = 0b0000_0001;
+        out
+    }
+
+    #[test]
+    fn walks_the_root_directory() {
+        let bytes = directory_fixture();
+        let wfs = Wfs::parse(&bytes).unwrap();
+        let entries = wfs.walk().unwrap();
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].name, "Test");
+        assert_eq!(entries[0].path, "Test");
+        assert_eq!(entries[0].kind, EntryKind::File);
+    }
+
+    #[test]
+    fn malformed_directories_are_errors() {
+        let mut bytes = directory_fixture();
+        let tree = 0x3000 + DIRECTORY_TREE_HEADER_AT;
+        bytes[tree..tree + 2].copy_from_slice(&0xFFFF_u16.to_be_bytes());
+        let wfs = Wfs::parse(&bytes).unwrap();
+        assert!(matches!(wfs.walk(), Err(WfsError::BadDirectory { .. })));
     }
 
     #[test]
