@@ -2,5 +2,6 @@
 
 pub mod aamp;
 pub mod bytes;
+pub mod nw4f;
 pub mod sarc;
 pub mod yaz0;

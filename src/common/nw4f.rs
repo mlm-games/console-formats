@@ -105,12 +105,12 @@ impl<'a> ResourceFile<'a> {
                 at,
                 detail: "block header out of range",
             })?;
-            at = at
-                .checked_add(BLOCK_HEADER_LEN + block.data.len())
-                .ok_or(Nw4fError::BadBlock {
-                    at,
-                    detail: "block size overflow",
-                })?;
+            at =
+                at.checked_add(BLOCK_HEADER_LEN + block.data.len())
+                    .ok_or(Nw4fError::BadBlock {
+                        at,
+                        detail: "block size overflow",
+                    })?;
         }
         if at > size {
             return Err(Nw4fError::BadBlock {
@@ -206,7 +206,10 @@ impl<'a> ResourceFile<'a> {
 /// A NUL-terminated UTF-8 name inside a fixed field.
 pub fn name_at(src: &[u8], at: usize, max: usize) -> Option<&str> {
     let field = bytes::slice_at(src, at, max)?;
-    let end = field.iter().position(|&byte| byte == 0).unwrap_or(field.len());
+    let end = field
+        .iter()
+        .position(|&byte| byte == 0)
+        .unwrap_or(field.len());
     std::str::from_utf8(&field[..end]).ok()
 }
 
