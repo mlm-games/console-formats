@@ -410,7 +410,7 @@ mod tests {
         let sheet_at = font_at + font_len + 8;
         let sheet_len = SHEET_LEN;
         let widths_at = sheet_at + sheet_len + 8;
-        let widths_len = 8 + 3;
+        let widths_len = 8 + 6;
         let maps_at = widths_at + widths_len + 8;
         let maps_len = 0xC + 4;
         let image_at = maps_at + maps_len;
@@ -435,7 +435,7 @@ mod tests {
         put16(&mut widths, 10);
         put16(&mut widths, 11);
         put32(&mut widths, 0);
-        widths.extend_from_slice(&[1, 2, 3]);
+        widths.extend_from_slice(&[1, 2, 3, 4, 5, 6]);
         let mut maps = Vec::new();
         put16(&mut maps, 0x20);
         put16(&mut maps, 0x21);
@@ -472,9 +472,9 @@ mod tests {
         assert_eq!((sheet.width, sheet.height), (128, 112));
         assert_eq!(sheet.image, b"TEXELS");
         assert_eq!(font.widths().len(), 1);
-        assert_eq!(font.widths()[0].width(11).unwrap().advance, 3);
+        assert_eq!(font.widths()[0].width(11).unwrap().advance, 6);
         assert_eq!(font.glyph_index(0x21), Some(5));
-        assert_eq!(font.glyph_width(11).unwrap().width, 2);
+        assert_eq!(font.glyph_width(11).unwrap().width, 5);
         assert_eq!(font.glyph_width(99).unwrap().width, 0);
     }
 

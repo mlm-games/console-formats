@@ -23,13 +23,7 @@ const INFO_STREAM_AT: usize = 0x20;
 const INFO_CHANNEL_TABLE_AT: usize = 0x1C;
 const DATA_HEADER_LEN: usize = 0x20;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Codec {
-    Pcm8,
-    Pcm16,
-    DspAdpcm,
-    Other(u8),
-}
+pub use crate::common::audio::Codec;
 
 #[derive(Debug)]
 pub struct Info<'a> {
@@ -200,13 +194,7 @@ impl<'a> Bfstm<'a> {
                 detail: "stream info truncated",
             });
         }
-        let codec_byte = info[INFO_STREAM_AT];
-        let codec = match codec_byte {
-            0 => Codec::Pcm8,
-            1 => Codec::Pcm16,
-            2 => Codec::DspAdpcm,
-            other => Codec::Other(other),
-        };
+        let codec = Codec::from_id(info[INFO_STREAM_AT]);
         let looped = info[INFO_STREAM_AT + 1] != 0;
         let channels = info[INFO_STREAM_AT + 2];
         let regions = info[INFO_STREAM_AT + 3];
