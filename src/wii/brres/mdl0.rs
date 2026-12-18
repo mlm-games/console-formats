@@ -25,6 +25,7 @@ pub const SECTION_NORMALS: usize = 3;
 pub const SECTION_COLORS: usize = 4;
 pub const SECTION_UVS: usize = 5;
 pub const SECTION_MATERIALS: usize = 8;
+pub const SECTION_TEVS: usize = 9;
 pub const SECTION_OBJECTS: usize = 10;
 
 pub struct Mdl0<'a> {
@@ -112,6 +113,14 @@ pub struct Material<'a> {
     pub texture_flags: u32,
     pub palette_flags: u32,
     pub layers: Vec<TextureLayer>,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct Tev<'a> {
+    pub name: &'a str,
+    pub index: u32,
+    pub stage_count: u8,
+    pub tex_scales: [u8; 8],
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -251,6 +260,19 @@ impl<'a> Mdl0<'a> {
         Ok(out)
     }
 
+    /// The TEV records of section 9: shader stage count and texture scale indices.
+    pub fn tevs(&self) -> Result<Vec<Tev<'a>>, BrresError> {
+        let group = self.section(SECTION_TEVS).ok_or(BrresError::BadHeader {
+            at: SECTION_TABLE_AT,
+            detail: "TEV section is empty",
+        })?;
+        let mut out = Vec::with_capacity(group.len());
+        for entry in group.entries() {
+            out.push(Tev::parse(self.src, entry.data_at, self.big, entry.name)?);
+        }
+        Ok(out)
+    }
+
     /// The materials of section 8, with their texture layers.
     pub fn materials(&self) -> Result<Vec<Material<'a>>, BrresError> {
         let group = self
@@ -300,6 +322,27 @@ impl<'a> Mdl0<'a> {
             )?);
         }
         Ok(out)
+    }
+}
+
+impl<'a> Tev<'a> {
+    fn parse(src: &'a [u8], at: usize, big: bool, name: &'a str) -> Result<Self, BrresError> {
+        let header = bytes::slice_at(src, at, 0x18).ok_or(BrresError::Truncated { at })?;
+        let index = if big {
+            bytes::be32_at(header, 8)
+        } else {
+            bytes::le32_at(header, 8)
+        }
+        .ok_or(BrresError::Truncated { at })?;
+        let mut tex_scales = [0_u8; 8];
+        tex_scales
+            .copy_from_slice(bytes::slice_at(header, 0x10, 8).ok_or(BrresError::Truncated { at })?);
+        Ok(Self {
+            name,
+            index,
+            stage_count: header[0x0C],
+            tex_scales,
+        })
     }
 }
 
@@ -613,7 +656,7 @@ mod tests {
         let name_at = 0xBC_usize;
         let buffer_at = 0xE0_usize;
         let data_at = 0x120_usize;
-        let size = 0x700;
+        let size = 0x800;
         let mut out = vec![0_u8; size];
         out[0..4].copy_from_slice(&MAGIC);
         put32(&mut out, 4, size as u32);
@@ -750,6 +793,25 @@ mod tests {
         put32(&mut out, layer_at + 0x2C, 2);
         out[layer_at + 0x30] = 1;
         put32(&mut out, layer_at + 0x34 + 0x10, 3);
+        let tev_group_at = 0x700_usize;
+        let tev_name_at = 0x72C_usize;
+        let tev_at = 0x740_usize;
+        put32(
+            &mut out,
+            SECTION_TABLE_AT + SECTION_TEVS * 4,
+            tev_group_at as u32,
+        );
+        put32(&mut out, tev_group_at, 0x28);
+        put32(&mut out, tev_group_at + 4, 1);
+        let entry = tev_group_at + 8 + 16;
+        put32(&mut out, entry + 8, (tev_name_at - tev_group_at) as u32);
+        put32(&mut out, entry + 12, (tev_at - tev_group_at) as u32);
+        put32(&mut out, tev_name_at - 4, 3);
+        out[tev_name_at..tev_name_at + 3].copy_from_slice(b"tev");
+        put32(&mut out, tev_at, 0x18);
+        put32(&mut out, tev_at + 8, 1);
+        out[tev_at + 0x0C] = 2;
+        out[tev_at + 0x10..tev_at + 0x18].copy_from_slice(&[0, 1, 2, 3, 4, 5, 6, 7]);
         out
     }
 
@@ -760,7 +822,7 @@ mod tests {
         assert_eq!(mdl0.vertex_count, 2);
         assert_eq!(mdl0.face_count, 1);
         assert_eq!(mdl0.matrices_count, 1);
-        assert_eq!(mdl0.sections().count(), 4);
+        assert_eq!(mdl0.sections().count(), 5);
         let buffers = mdl0.buffers(SECTION_VERTICES).unwrap();
         assert_eq!(buffers.len(), 1);
         let buffer = &buffers[0];
@@ -823,6 +885,12 @@ mod tests {
         assert_eq!(material.layers[0].max_anisotropy, 2);
         assert_eq!(material.layers[0].clamp_bias, 1);
         assert_eq!(material.layers[1].texture_id, 3);
+        let tevs = mdl0.tevs().unwrap();
+        assert_eq!(tevs.len(), 1);
+        assert_eq!(tevs[0].name, "tev");
+        assert_eq!(tevs[0].index, 1);
+        assert_eq!(tevs[0].stage_count, 2);
+        assert_eq!(tevs[0].tex_scales, [0, 1, 2, 3, 4, 5, 6, 7]);
     }
 
     #[test]
