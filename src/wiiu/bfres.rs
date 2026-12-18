@@ -170,10 +170,11 @@ impl<'a> Bfres<'a> {
                     index: entry_index,
                     detail: "name offset out of range",
                 })?;
-                let name_bytes = bytes::c_str_at(src, name_at).ok_or(BfresError::BadName {
-                    at: name_at,
-                    detail: "name not terminated",
-                })?;
+                let name_bytes =
+                    bytes::c_str_at(&src[..file_size], name_at).ok_or(BfresError::BadName {
+                        at: name_at,
+                        detail: "name not terminated",
+                    })?;
                 let name = std::str::from_utf8(name_bytes).map_err(|_| BfresError::BadName {
                     at: name_at,
                     detail: "name is not utf-8",
@@ -254,7 +255,8 @@ mod tests {
         out[0..4].copy_from_slice(&MAGIC);
         out[4..8].copy_from_slice(&0x0008_0001_u32.to_be_bytes());
         out[8..10].copy_from_slice(&[0xFE, 0xFF]);
-        out[0xC..0x10].copy_from_slice(&(out.len() as u32).to_be_bytes());
+        let file_size = out.len() as u32;
+        out[0xC..0x10].copy_from_slice(&file_size.to_be_bytes());
         let field = GROUP_TABLE_AT + EXTERNAL_FILES * 4;
         out[field..field + 4].copy_from_slice(&((group_at - field) as i32).to_be_bytes());
         out[group_at + 4..group_at + 8].copy_from_slice(&1_u32.to_be_bytes());

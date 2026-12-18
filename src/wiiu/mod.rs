@@ -2,5 +2,6 @@
 
 pub mod bflyt;
 pub mod bfres;
+pub mod bfstm;
 pub mod gtx;
 pub mod gx2;

@@ -11,7 +11,13 @@ out-of-bounds read.
   tables (`j3d`), J2D pane layouts (`j2d`), DZS stage tables (`dzs`), THP
   movies (`movie`), BTI and GX textures (`bti`, `texture`), and the Dolphin
   FIFO `.dff` container (`dff`).
-- Future platforms (`wii/`, …) sit beside `gc/` as their own modules.
+- `wii/` — Wii: the U8 archive (`arc`), TPL textures (`tpl`), and BRRES
+  resources with their index groups and TEX0 textures (`brres`).
+- `wiiu/` — Wii U: NW4F layout files (`bflyt`), the BFRES index groups and
+  embedded files (`bfres`), and GTX textures over the GX2 descriptor (`gtx`,
+  `gx2`).
+- `common/` — formats more than one family ships: Yaz0, SARC, AAMP, the NW4F
+  resource header, and bounds-checked byte reads.
 
 ## Features
 
