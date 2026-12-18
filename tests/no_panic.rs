@@ -1,4 +1,4 @@
-use console_formats::common::{aamp::Aamp, nw4f::ResourceFile, sarc::Sarc, yay0, yaz0};
+use console_formats::common::{aamp::Aamp, audio, nw4f::ResourceFile, sarc::Sarc, yay0, yaz0};
 use console_formats::ctr::{cia::Cia, exefs::Exefs, ncch::Ncch, ncsd::Ncsd, romfs::RomFs};
 use console_formats::n64::{audio::Aifc, rom::RomHeader, tex};
 use console_formats::wii::{
@@ -33,6 +33,7 @@ fn feed(data: &[u8]) {
     let _ = Aamp::parse(data);
     let _ = ResourceFile::parse(data);
     let _ = Sarc::parse(data);
+    let _ = audio::dsp_adpcm_decode(data, &[]);
     if data.len() >= 8 {
         let size = u32::from_be_bytes([data[4], data[5], data[6], data[7]]);
         if size <= 1 << 20 {

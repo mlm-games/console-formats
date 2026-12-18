@@ -26,7 +26,7 @@ out-of-bounds read.
   `gx2`), and the WFS filesystem (`wfs`: volume header, directory walk, file
   layouts).
 - `common/` — formats more than one family ships: Yaz0/Yay0, SARC, AAMP, the
-  NW4F resource header, and bounds-checked byte reads.
+  DSP-ADPCM codec, the NW4F resource header, and bounds-checked byte reads.
 
 ## Features
 
