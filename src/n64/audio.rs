@@ -441,7 +441,7 @@ mod tests {
     fn large_scales_are_not_zeroed() {
         let mut coefficients = [0_i16; 16];
         coefficients[0] = 0x0800;
-        let frame = [0x0C, 0x11, 0, 0, 0, 0, 0, 0];
+        let frame = [0x0C, 0x11, 0, 0, 0, 0, 0, 0, 0];
         let samples = Aifc {
             channels: 1,
             frames: 16,
