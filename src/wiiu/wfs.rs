@@ -35,6 +35,9 @@ pub enum WfsError {
     BadHeader { at: usize, detail: &'static str },
     BadBlockSize { log2: u8 },
     BadDirectory { at: usize, detail: &'static str },
+    BadFile { at: usize, detail: &'static str },
+    UnsupportedLayout { category: u8 },
+    MissingPath { path: String },
 }
 
 impl std::fmt::Display for WfsError {
@@ -54,6 +57,11 @@ impl std::fmt::Display for WfsError {
             Self::BadDirectory { at, detail } => {
                 write!(f, "bad WFS directory record at {at:#x}: {detail}")
             }
+            Self::BadFile { at, detail } => write!(f, "bad WFS file record at {at:#x}: {detail}"),
+            Self::UnsupportedLayout { category } => {
+                write!(f, "WFS file layout category {category} is not read yet")
+            }
+            Self::MissingPath { path } => write!(f, "the WFS image holds no {path}"),
         }
     }
 }
@@ -358,6 +366,9 @@ pub struct DirectoryEntry {
     pub name: String,
     pub metadata: EntryMetadata,
     pub kind: EntryKind,
+    /// The metadata block (an area block number) and the record's offset in it.
+    pub block: u32,
+    pub offset: usize,
 }
 
 impl<'a> Wfs<'a> {
@@ -411,11 +422,12 @@ impl<'a> Wfs<'a> {
             return Ok(());
         }
         let block = self.block(number)?;
-        self.walk_tree_block(block, prefix, out, visited, depth, 0)
+        self.walk_tree_block(number, block, prefix, out, visited, depth, 0)
     }
 
     fn walk_tree_block(
         &self,
+        block_number: u32,
         block: &'a [u8],
         prefix: &str,
         out: &mut Vec<DirectoryEntry>,
@@ -431,6 +443,7 @@ impl<'a> Wfs<'a> {
         }
         let root = usize::from(u16_at(block, DIRECTORY_TREE_HEADER_AT)?);
         self.walk_tree_node(
+            block_number,
             block,
             root,
             prefix,
@@ -443,6 +456,7 @@ impl<'a> Wfs<'a> {
 
     fn walk_tree_node(
         &self,
+        block_number: u32,
         block: &'a [u8],
         offset: usize,
         prefix: &str,
@@ -510,6 +524,7 @@ impl<'a> Wfs<'a> {
             let child = format!("{full}{}", char::from(key));
             if leaf_block {
                 self.walk_tree_node(
+                    block_number,
                     block,
                     value,
                     &child,
@@ -521,6 +536,7 @@ impl<'a> Wfs<'a> {
             } else {
                 let child_block = self.block(value as u32)?;
                 self.walk_tree_block(
+                    value as u32,
                     child_block,
                     &child,
                     out,
@@ -584,6 +600,8 @@ impl<'a> Wfs<'a> {
                 name,
                 metadata,
                 kind,
+                block: block_number,
+                offset: metadata_at,
             });
             if kind == EntryKind::Directory {
                 self.walk_directory(
@@ -597,6 +615,167 @@ impl<'a> Wfs<'a> {
         }
         Ok(())
     }
+}
+
+impl<'a> Wfs<'a> {
+    /// Read a file entry's bytes. Inline data sits after the metadata record; block,
+    /// large-block and cluster layouts keep their data-unit table at the end of the
+    /// metadata allocation, in reverse unit order.
+    pub fn read_file(&self, entry: &DirectoryEntry) -> Result<Vec<u8>, WfsError> {
+        if entry.kind != EntryKind::File {
+            return Err(WfsError::BadFile {
+                at: entry.offset,
+                detail: "entry is not a file",
+            });
+        }
+        let metadata = entry.metadata;
+        let file_size = metadata.file_size as usize;
+        let size_on_disk = metadata.size_on_disk as usize;
+        if file_size > size_on_disk {
+            return Err(WfsError::BadFile {
+                at: entry.offset,
+                detail: "file size past its blocks",
+            });
+        }
+        let block = self.block(entry.block)?;
+        let base = 0x2B + (usize::from(metadata.filename_length) + 7) / 8;
+        let allocation_size = 1usize
+            .checked_shl(u32::from(metadata.metadata_log2_size))
+            .ok_or(WfsError::BadFile {
+                at: entry.offset,
+                detail: "metadata size out of range",
+            })?;
+        let allocation_end = entry
+            .offset
+            .checked_add(allocation_size)
+            .filter(|&end| end <= block.len())
+            .ok_or(WfsError::BadFile {
+                at: entry.offset,
+                detail: "metadata allocation past the block",
+            })?;
+        let mut out = Vec::new();
+        out.try_reserve_exact(file_size)
+            .map_err(|_| WfsError::BadFile {
+                at: entry.offset,
+                detail: "file is too large to hold",
+            })?;
+        let block_size_log2 = self.area.block_size_log2;
+        let single = 1usize << block_size_log2;
+        let (unit_size, item_len) = match metadata.size_category {
+            0 => (1, 0),
+            1 => (single, 0x18),
+            2 => (single << 3, 0x18),
+            3 => (single << 6, 0xA4),
+            category => return Err(WfsError::UnsupportedLayout { category }),
+        };
+        let count = size_on_disk.div_ceil(unit_size.max(1));
+        if metadata.size_category == 0 {
+            let len = file_size.min(size_on_disk);
+            let data = bytes::slice_at(block, base, len).ok_or(WfsError::BadFile {
+                at: base,
+                detail: "inline data past the block",
+            })?;
+            if base + len > allocation_end {
+                return Err(WfsError::BadFile {
+                    at: base,
+                    detail: "inline data past the allocation",
+                });
+            }
+            out.extend_from_slice(data);
+            return Ok(out);
+        }
+        let items_start = metadata_items_start(base, count, item_len)?;
+        if items_start < base {
+            return Err(WfsError::BadFile {
+                at: items_start,
+                detail: "data-unit table overlaps the metadata",
+            });
+        }
+        if items_start + count * item_len > allocation_end {
+            return Err(WfsError::BadFile {
+                at: items_start,
+                detail: "data-unit table past the allocation",
+            });
+        }
+        let mut offset = 0_usize;
+        if metadata.size_category == 3 {
+            let large = single << 3;
+            let large_count = size_on_disk.div_ceil(large);
+            for index in 0..large_count {
+                let cluster = index / 8;
+                let within = index % 8;
+                let item = items_start + (count - 1 - cluster) * item_len;
+                let base_number = u32_at(block, item)?;
+                let number = base_number + (within as u32) * 8;
+                let take = (file_size - offset).min(large);
+                let data = self.block_bytes(number, large)?;
+                out.extend_from_slice(&data[..take]);
+                offset += take;
+                if offset >= file_size {
+                    break;
+                }
+            }
+        } else {
+            for unit in 0..count {
+                let item = items_start + (count - 1 - unit) * item_len;
+                let number = u32_at(block, item)?;
+                let take = (file_size - offset).min(unit_size);
+                let data = self.block_bytes(number, unit_size)?;
+                out.extend_from_slice(&data[..take]);
+                offset += take;
+                if offset >= file_size {
+                    break;
+                }
+            }
+        }
+        Ok(out)
+    }
+
+    /// Find a file by path (case insensitive) and read it.
+    pub fn read_path(&self, path: &str) -> Result<Vec<u8>, WfsError> {
+        let wanted = path.trim_matches('/');
+        let entries = self.walk()?;
+        let entry = entries
+            .iter()
+            .find(|entry| {
+                entry
+                    .path
+                    .trim_end_matches('/')
+                    .eq_ignore_ascii_case(wanted)
+            })
+            .ok_or_else(|| WfsError::MissingPath {
+                path: path.to_owned(),
+            })?;
+        self.read_file(entry)
+    }
+
+    fn block_bytes(&self, number: u32, len: usize) -> Result<&'a [u8], WfsError> {
+        let start = (number as usize)
+            .checked_mul(self.block_size())
+            .ok_or(WfsError::BadFile {
+                at: 0,
+                detail: "block offset overflow",
+            })?;
+        bytes::slice_at(self.src, start, len).ok_or(WfsError::Truncated { at: start })
+    }
+}
+
+fn metadata_items_start(base: usize, count: usize, item_len: usize) -> Result<usize, WfsError> {
+    let items = count.checked_mul(item_len).ok_or(WfsError::BadFile {
+        at: base,
+        detail: "data-unit table overflow",
+    })?;
+    let region = base
+        .checked_add(items)
+        .and_then(|size| size.checked_next_power_of_two())
+        .ok_or(WfsError::BadFile {
+            at: base,
+            detail: "data-unit table overflow",
+        })?;
+    region.checked_sub(items).ok_or(WfsError::BadFile {
+        at: base,
+        detail: "data-unit table underflow",
+    })
 }
 
 #[cfg(test)]
@@ -648,9 +827,26 @@ mod tests {
         out[node + 6] = 0;
         out[node + 14..node + 16].copy_from_slice(&0x60_u16.to_be_bytes());
         let metadata = block + 0x60;
+        out[metadata + 0x04..metadata + 0x08].copy_from_slice(&4_u32.to_be_bytes());
+        out[metadata + 0x14..metadata + 0x18].copy_from_slice(&4_u32.to_be_bytes());
+        out[metadata + 0x28] = 6;
         out[metadata + 0x2A] = 4;
         out[metadata + 0x2B] = 0b0000_0001;
+        out[metadata + 0x2C..metadata + 0x30].copy_from_slice(b"DATA");
         out
+    }
+
+    #[test]
+    fn reads_inline_files() {
+        let bytes = directory_fixture();
+        let wfs = Wfs::parse(&bytes).unwrap();
+        let entries = wfs.walk().unwrap();
+        assert_eq!(wfs.read_file(&entries[0]).unwrap(), b"DATA");
+        assert_eq!(wfs.read_path("/test").unwrap(), b"DATA");
+        assert!(matches!(
+            wfs.read_path("nope"),
+            Err(WfsError::MissingPath { .. })
+        ));
     }
 
     #[test]
