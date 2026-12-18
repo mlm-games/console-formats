@@ -1,6 +1,6 @@
 use std::fs::File;
 use std::io::{Cursor, Read, Seek, SeekFrom};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 pub const HEADER_LEN: usize = 0x60;
 pub const MAX_FRAME: usize = 0x08;
