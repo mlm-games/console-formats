@@ -450,7 +450,7 @@ mod tests {
         put16(&mut out, header_len as u16);
         put32(&mut out, 0x0004_0000);
         put32(&mut out, size as u32);
-        put16(&mut out, 2);
+        put16(&mut out, 4);
         put16(&mut out, 0);
         block(&mut out, &FONT_TAG, &font);
         block(&mut out, &SHEET_TAG, &sheet);
