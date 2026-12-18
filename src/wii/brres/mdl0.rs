@@ -354,8 +354,8 @@ impl<'a> VertexBuffer<'a> {
             bytes::be16_at(header, 0x1E)
         } else {
             bytes::le16_at(header, 0x1E)
-        }
-        .ok_or(BrresError::Truncated { at: at + 0x1E })?;
+        };
+        let count = count.ok_or(BrresError::Truncated { at: at + 0x1E })?;
         let components = match (section, component_kind) {
             (SECTION_VERTICES, 0) | (SECTION_UVS, 1) => 2,
             (SECTION_VERTICES, 1) => 3,

@@ -492,8 +492,8 @@ impl<'a> Wfs<'a> {
             node_end.checked_sub(4)
         } else {
             node_end.checked_sub(2)
-        }
-        .ok_or(WfsError::BadDirectory {
+        };
+        let values_base = values_base.ok_or(WfsError::BadDirectory {
             at: offset,
             detail: "node too short for its values",
         })?;
