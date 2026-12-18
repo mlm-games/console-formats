@@ -254,6 +254,22 @@ mod tests {
         pane[36..40].copy_from_slice(&16.0_f32.to_be_bytes());
         pane[68..72].copy_from_slice(&100.0_f32.to_be_bytes());
         pane[72..76].copy_from_slice(&50.0_f32.to_be_bytes());
+        let mut text = vec![0_u8; 0x98];
+        text[0] = 1;
+        text[4..9].copy_from_slice(b"text\0");
+        text[0x4C..0x4E].copy_from_slice(&0x40_u16.to_be_bytes());
+        text[0x4E..0x50].copy_from_slice(&0x10_u16.to_be_bytes());
+        text[0x50..0x52].copy_from_slice(&2_u16.to_be_bytes());
+        text[0x52..0x54].copy_from_slice(&1_u16.to_be_bytes());
+        text[0x55] = 1;
+        text[0x58..0x5C].copy_from_slice(&0.5_f32.to_be_bytes());
+        text[0x5C..0x60].copy_from_slice(&0x100_u32.to_be_bytes());
+        text[0x60..0x64].copy_from_slice(&0xAABBCCDD_u32.to_be_bytes());
+        text[0x64..0x68].copy_from_slice(&0x11223344_u32.to_be_bytes());
+        text[0x68..0x6C].copy_from_slice(&12.0_f32.to_be_bytes());
+        text[0x6C..0x70].copy_from_slice(&20.0_f32.to_be_bytes());
+        text[0x78..0x7C].copy_from_slice(&0x200_u32.to_be_bytes());
+        text[0x94..0x98].copy_from_slice(&0.25_f32.to_be_bytes());
         let mut out = Vec::new();
         out.extend_from_slice(&MAGIC);
         out.extend_from_slice(&[0xFE, 0xFF]);
@@ -264,9 +280,10 @@ mod tests {
         block(&mut blocks, &DESCRIPTION_TAG, &description);
         block(&mut blocks, &PANE_TAG, &pane);
         block(&mut blocks, &PANE_TAG, &pane);
+        block(&mut blocks, b"txt1", &text);
         size += blocks.len();
         out.extend_from_slice(&(size as u32).to_be_bytes());
-        out.extend_from_slice(&3_u16.to_be_bytes());
+        out.extend_from_slice(&4_u16.to_be_bytes());
         out.extend_from_slice(&0_u16.to_be_bytes());
         out.extend_from_slice(&blocks);
         out
@@ -285,7 +302,14 @@ mod tests {
         assert_eq!(pane.alpha, 0xFF);
         assert_eq!(pane.translation[0], 16.0);
         assert_eq!((pane.width, pane.height), (100.0, 50.0));
-        assert_eq!(bflyt.file().block_count(), 3);
+        assert_eq!(bflyt.file().block_count(), 4);
+        let text = bflyt.text_panes()[0];
+        assert_eq!(text.pane.name, "text");
+        assert_eq!((text.material_index, text.font_index), (2, 1));
+        assert_eq!(text.buffer_bytes, 0x40);
+        assert_eq!(text.colors, [0xAABBCCDD, 0x11223344]);
+        assert_eq!(text.font_width, 12.0);
+        assert_eq!(text.shadow_italic_ratio, 0.25);
     }
 
     #[test]
