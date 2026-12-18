@@ -58,6 +58,7 @@ impl<'a> SarcEntry<'a> {
     }
 }
 
+#[derive(Debug)]
 struct RawEntry {
     hash: u32,
     name_at: Option<usize>,
@@ -65,6 +66,7 @@ struct RawEntry {
     end: usize,
 }
 
+#[derive(Debug)]
 pub struct Sarc<'a> {
     src: &'a [u8],
     big: bool,

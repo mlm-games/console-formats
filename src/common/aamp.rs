@@ -60,12 +60,14 @@ impl std::fmt::Display for AampError {
 
 impl std::error::Error for AampError {}
 
+#[derive(Debug)]
 pub struct Aamp<'a> {
     endian: Endian,
     type_name: &'a [u8],
     root: List<'a>,
 }
 
+#[derive(Debug)]
 pub struct List<'a> {
     pub name_hash: u32,
     pub lists: Vec<List<'a>>,
@@ -73,11 +75,13 @@ pub struct List<'a> {
     size: usize,
 }
 
+#[derive(Debug)]
 pub struct Object<'a> {
     pub name_hash: u32,
     pub params: Vec<Param<'a>>,
 }
 
+#[derive(Debug)]
 pub struct Param<'a> {
     pub type_id: u32,
     pub name_hash: u32,

@@ -43,6 +43,7 @@ impl std::fmt::Display for TplError {
 
 impl std::error::Error for TplError {}
 
+#[derive(Debug)]
 struct RawTexture {
     width: u16,
     height: u16,
@@ -55,6 +56,7 @@ struct RawTexture {
     palette: Option<RawPalette>,
 }
 
+#[derive(Debug)]
 struct RawPalette {
     format: u32,
     count: u16,
@@ -81,6 +83,7 @@ pub struct Texture<'a> {
     palette: Option<Palette<'a>>,
 }
 
+#[derive(Debug)]
 pub struct Tpl<'a> {
     src: &'a [u8],
     textures: Vec<RawTexture>,

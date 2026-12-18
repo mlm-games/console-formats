@@ -56,6 +56,7 @@ impl<'a> Entry<'a> {
     }
 }
 
+#[derive(Debug)]
 pub struct U8<'a> {
     src: &'a [u8],
     data_at: usize,
