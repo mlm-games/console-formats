@@ -290,6 +290,10 @@ impl<'a> Fst<'a> {
         self.entries.first()
     }
 
+    pub fn find(&self, name: &str) -> Option<&FstEntry<'a>> {
+        self.entries.iter().find(|entry| entry.name == name)
+    }
+
     /// The offset of a file's data from the start of its partition: two
     /// sectors past the file table, then the entry offset in file offset factor
     /// units.
@@ -387,6 +391,8 @@ mod tests {
         assert!(!entries[2].is_file());
         assert_eq!(fst.file_offset(&entries[1]), Some(0x10080));
         assert_eq!(fst.file_offset(&entries[2]), None);
+        assert_eq!(fst.find("file.bin").map(|entry| entry.size), Some(0x1234));
+        assert!(fst.find("missing").is_none());
     }
 
     #[test]
