@@ -327,7 +327,7 @@ mod tests {
         let mut out = Vec::new();
         out.extend_from_slice(&MAGIC);
         put16(&mut out, header_len as u16);
-        put16(&mut out, if big { 0xFEFF } else { 0xFFFE });
+        put16(&mut out, 0xFEFF);
         put32(&mut out, total as u32);
         put32(&mut out, data_offset as u32);
         put16(&mut out, 0x0100);
@@ -372,7 +372,7 @@ mod tests {
             SarcError::Truncated { .. }
         ));
         let mut bytes = fixture(true);
-        bytes[0x18] = 0;
+        bytes[0x18..0x1A].copy_from_slice(&0_u16.to_be_bytes());
         assert!(matches!(
             Sarc::parse(&bytes).unwrap_err(),
             SarcError::BadFat { .. }

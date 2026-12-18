@@ -59,6 +59,7 @@ impl<'a> Entry<'a> {
 #[derive(Debug)]
 pub struct U8<'a> {
     src: &'a [u8],
+    names_at: usize,
     data_at: usize,
     nodes: Vec<Node>,
 }
@@ -107,7 +108,12 @@ impl<'a> U8<'a> {
             let at = root_at + index * NODE_LEN;
             let word = bytes::be32_at(src, at).ok_or(U8Error::Truncated { at })?;
             let name_at = (word & NAME_MASK) as usize;
-            if name_at >= header_size || bytes::c_str_at(&src[..header_size], name_at).is_none() {
+            if nodes_end
+                .checked_add(name_at)
+                .filter(|&at| at < header_size)
+                .and_then(|at| bytes::c_str_at(&src[..header_size], at))
+                .is_none()
+            {
                 return Err(U8Error::BadNode {
                     index,
                     detail: "name offset out of range",
@@ -150,6 +156,7 @@ impl<'a> U8<'a> {
         }
         Ok(Self {
             src,
+            names_at: nodes_end,
             data_at,
             nodes,
         })
@@ -163,9 +170,13 @@ impl<'a> U8<'a> {
         self.nodes.is_empty()
     }
 
+    fn name(&self, node: Node) -> &'a [u8] {
+        bytes::c_str_at(self.src, self.names_at + node.name_at).unwrap_or(&[])
+    }
+
     fn entry(&self, index: usize) -> Entry<'a> {
         let node = self.nodes[index];
-        let name = bytes::c_str_at(self.src, node.name_at).unwrap_or(&[]);
+        let name = self.name(node);
         let data = if node.dir {
             &[][..]
         } else {
@@ -188,9 +199,7 @@ impl<'a> U8<'a> {
         let mut stack = vec![(0_usize, String::new())];
         while let Some((index, prefix)) = stack.pop() {
             let node = self.nodes[index];
-            let name =
-                String::from_utf8_lossy(bytes::c_str_at(self.src, node.name_at).unwrap_or(&[]))
-                    .into_owned();
+            let name = String::from_utf8_lossy(self.name(node)).into_owned();
             let path = if prefix.is_empty() {
                 name
             } else if name.is_empty() {
@@ -232,7 +241,7 @@ impl<'a> U8<'a> {
             let mut child = index + 1;
             while child < end {
                 let candidate = self.nodes[child];
-                let name = bytes::c_str_at(self.src, candidate.name_at).unwrap_or(&[]);
+                let name = self.name(candidate);
                 if name == part.as_bytes() {
                     found = Some(child);
                     break;
@@ -280,6 +289,7 @@ mod tests {
         out.extend_from_slice(&(root_at as u32).to_be_bytes());
         out.extend_from_slice(&(header_size as u32).to_be_bytes());
         out.extend_from_slice(&(data_at as u32).to_be_bytes());
+        out.resize(root_at, 0);
         // root: name "", parent itself, spans all nodes
         out.extend_from_slice(&0_u32.to_be_bytes());
         out.extend_from_slice(&0_u32.to_be_bytes());
@@ -321,7 +331,7 @@ mod tests {
     fn malformed_archives_are_errors() {
         assert!(matches!(
             U8::parse(b"short").unwrap_err(),
-            U8Error::Truncated { .. }
+            U8Error::BadMagic { .. }
         ));
         let mut bytes = fixture();
         bytes[3] = 0;

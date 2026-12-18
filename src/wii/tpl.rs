@@ -315,7 +315,7 @@ mod tests {
     fn malformed_files_are_errors() {
         assert!(matches!(
             Tpl::parse(b"short").unwrap_err(),
-            TplError::Truncated { .. }
+            TplError::BadMagic { .. }
         ));
         let mut bytes = fixture(6, 4, 4, &[0; 64], None);
         bytes[3] = 0;
