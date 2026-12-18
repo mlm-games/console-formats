@@ -13,8 +13,9 @@ out-of-bounds read.
   tables (`j3d`), J2D pane layouts (`j2d`), DZS stage tables (`dzs`), THP
   movies (`movie`), BTI and GX textures (`bti`, `texture`), and the Dolphin
   FIFO `.dff` container (`dff`).
-- `n64/` — Nintendo 64: the ROM header and its three dump byte orders
-  (`rom`), and the RDP texture formats expanded to RGBA8 (`tex`).
+- `n64/` — Nintendo 64: VADPCM audio in AIFC containers (`audio`), the ROM
+  header and its three dump byte orders (`rom`), and the RDP texture formats
+  expanded to RGBA8 (`tex`).
 - `wii/` — Wii: the U8 archive (`arc`), TPL textures (`tpl`), BRRES
   resources with their index groups and TEX0 textures (`brres`), and BRSTM
   streamed audio (`brstm`).
