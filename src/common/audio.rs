@@ -198,10 +198,6 @@ mod tests {
         assert!(deinterleave(&data, data.len(), 0, 2, 8).is_none());
     }
 
-    fn split_first(data: &[u8]) -> Vec<Vec<u8>> {
-        deinterleave(data, data.len(), 4, 2, 8).unwrap()
-    }
-
     #[test]
     fn partial_dsp_frames_are_ignored() {
         assert!(dsp_adpcm_decode(&[0; 7], &[]).is_empty());

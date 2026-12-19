@@ -4,10 +4,7 @@ use console_formats::common::{
 use console_formats::ctr::{
     cia::Cia, csar::Csar, exefs::Exefs, ncch::Ncch, ncsd::Ncsd, romfs::RomFs, smdh::Smdh,
 };
-use console_formats::gba::{
-    rom,
-    tile::{self, Bpp},
-};
+use console_formats::gba::tile::{self, Bpp};
 use console_formats::gc::{
     banner::Banner,
     image::{self, Format},
