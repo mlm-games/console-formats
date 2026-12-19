@@ -266,7 +266,7 @@ impl<'a> Csar<'a> {
             .ok_or(CsarError::Truncated {
                 at: self.info.offset,
             })?;
-        if list >= end {
+        if list.checked_add(4).is_none_or(|at| at > end) {
             return Err(CsarError::BadHeader {
                 at: list,
                 detail: "list outside INFO",
@@ -294,7 +294,7 @@ impl<'a> Csar<'a> {
                         .ok_or(CsarError::Truncated { at: at + 4 })? as usize,
                 )
                 .ok_or(CsarError::Truncated { at: at + 4 })?;
-            if offset > end {
+            if offset >= end {
                 return Err(CsarError::BadHeader {
                     at,
                     detail: "entry offset outside INFO",
@@ -672,7 +672,7 @@ mod tests {
         word(&mut out, 0x24, 0x1C0);
         word(&mut out, 0x28, 0x80);
         out[0x40..0x44].copy_from_slice(b"INFO");
-        word(&mut out, 0x44, 0x100);
+        word(&mut out, 0x44, 0x180);
         word(&mut out, 0x48, AUDIO_LIST_ID);
         word(&mut out, 0x4C, 0x48);
         word(&mut out, 0x50, BANK_LIST_ID);
