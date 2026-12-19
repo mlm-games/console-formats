@@ -112,9 +112,9 @@ mod tests {
 
     #[test]
     fn rgb5a3_texels_expand() {
-        assert_eq!(rgb5a3(0x7C00), [255, 0, 0, 255]);
-        assert_eq!(rgb5a3(0x03E0), [0, 255, 0, 255]);
-        assert_eq!(rgb5a3(0x001F), [0, 0, 255, 255]);
+        assert_eq!(rgb5a3(0xFC00), [255, 0, 0, 255]);
+        assert_eq!(rgb5a3(0x83E0), [0, 255, 0, 255]);
+        assert_eq!(rgb5a3(0x801F), [0, 0, 255, 255]);
         assert_eq!(rgb5a3(0x0000), [0, 0, 0, 0]);
         assert_eq!(rgb5a3(0xFFFF), [255, 255, 255, 255]);
         assert_eq!(rgb5a3(0x0FFF), [255, 255, 255, 0]);
@@ -124,7 +124,7 @@ mod tests {
     fn rgb5a3_tiles_decode() {
         let mut data = [0_u8; 32];
         data[0..2].copy_from_slice(&0x7C00_u16.to_be_bytes());
-        data[2..4].copy_from_slice(&0x03E0_u16.to_be_bytes());
+        data[2..4].copy_from_slice(&0x83E0_u16.to_be_bytes());
         let rgba = decode(Format::Rgb5a3, 4, 4, &data, &[]).unwrap();
         assert_eq!(pixel(&rgba, 4, 0, 0), [255, 0, 0, 255]);
         assert_eq!(pixel(&rgba, 4, 1, 0), [0, 255, 0, 255]);
@@ -138,8 +138,8 @@ mod tests {
         data[1] = 0;
         data[8] = 0;
         let mut palette = [0_u8; 512];
-        palette[0..2].copy_from_slice(&0x03E0_u16.to_be_bytes());
-        palette[2..4].copy_from_slice(&0x7C00_u16.to_be_bytes());
+        palette[0..2].copy_from_slice(&0x83E0_u16.to_be_bytes());
+        palette[2..4].copy_from_slice(&0xFC00_u16.to_be_bytes());
         let rgba = decode(Format::Ci8, 8, 4, &data, &palette).unwrap();
         assert_eq!(pixel(&rgba, 8, 0, 0), [255, 0, 0, 255]);
         assert_eq!(pixel(&rgba, 8, 1, 0), [0, 255, 0, 255]);

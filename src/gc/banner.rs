@@ -112,7 +112,7 @@ mod tests {
         let count = if magic == MAGIC_2 { 6 } else { 1 };
         let mut out = vec![0_u8; BLOCKS_AT + count * BLOCK_LEN];
         out[..4].copy_from_slice(&magic);
-        out[IMAGE_AT..IMAGE_AT + 2].copy_from_slice(&0x7C00_u16.to_be_bytes());
+        out[IMAGE_AT..IMAGE_AT + 2].copy_from_slice(&0xFC00_u16.to_be_bytes());
         out[BLOCKS_AT..BLOCKS_AT + 4].copy_from_slice(b"Game");
         out[BLOCKS_AT + 0x40..BLOCKS_AT + 0x45].copy_from_slice(b"Title");
         out
@@ -123,8 +123,8 @@ mod tests {
         let bytes = fixture(MAGIC_1);
         let banner = Banner::parse(&bytes).unwrap();
         assert_eq!(banner.descriptions.len(), 1);
-        assert_eq!(banner.descriptions[0].game_name, b"Game");
-        assert_eq!(banner.descriptions[0].full_title, b"Title");
+        assert_eq!(&banner.descriptions[0].game_name[..4], b"Game");
+        assert_eq!(&banner.descriptions[0].full_title[..5], b"Title");
         let rgba = banner.image_rgba().unwrap();
         assert_eq!(rgba.len(), IMAGE_WIDTH * IMAGE_HEIGHT * 4);
         assert_eq!(&rgba[..4], &[255, 0, 0, 255]);

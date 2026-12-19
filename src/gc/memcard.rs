@@ -315,8 +315,8 @@ mod tests {
         let entry_bytes = image_entry(0x02, 0b01, 0b01);
         let entry = DirectoryEntry::parse(&entry_bytes).unwrap();
         let mut data = vec![0_u8; 0x1800 + 0x800];
-        data[0..2].copy_from_slice(&0x7C00_u16.to_be_bytes());
-        data[0x1800..0x1802].copy_from_slice(&0x03E0_u16.to_be_bytes());
+        data[0..2].copy_from_slice(&0xFC00_u16.to_be_bytes());
+        data[0x1800..0x1802].copy_from_slice(&0x83E0_u16.to_be_bytes());
         let images = entry.images(&data).unwrap();
         assert_eq!(images.len(), 2);
         assert_eq!((images[0].width, images[0].height), (96, 32));
@@ -328,14 +328,14 @@ mod tests {
 
     #[test]
     fn reads_ci8_images_with_shared_palettes() {
-        let entry_bytes = image_entry(0x06, 0b00, 0b11);
+        let entry_bytes = image_entry(0x06, 0b00, 0b1111);
         let entry = DirectoryEntry::parse(&entry_bytes).unwrap();
         let banner_palette = 0xC00;
         let icons = banner_palette + 0x200;
         let shared = icons + 0x800;
         let mut data = vec![0_u8; shared + 0x200];
-        data[banner_palette..banner_palette + 2].copy_from_slice(&0x7C00_u16.to_be_bytes());
-        data[shared..shared + 2].copy_from_slice(&0x03E0_u16.to_be_bytes());
+        data[banner_palette..banner_palette + 2].copy_from_slice(&0xFC00_u16.to_be_bytes());
+        data[shared..shared + 2].copy_from_slice(&0x83E0_u16.to_be_bytes());
         let images = entry.images(&data).unwrap();
         assert_eq!(images.len(), 3);
         assert_eq!(images[0].format, Format::Ci8);
