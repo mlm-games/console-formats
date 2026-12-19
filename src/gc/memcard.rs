@@ -264,6 +264,7 @@ pub const DIR_ENTRY_MAX: usize = 127;
 const HEADER_AT: usize = 0x0000;
 const DIRECTORY_AT: usize = 0x2000;
 const BAT_AT: usize = 0x6000;
+const DATA_AT: usize = 0xA000;
 const FORMAT_TIME_AT: usize = 0x0C;
 const CARD_ID_AT: usize = 0x14;
 const CARD_SIZE_AT: usize = 0x22;
@@ -310,22 +311,27 @@ pub struct Memcard<'a> {
     pub header_block: &'a [u8],
     pub directory: &'a [u8],
     pub block_map: &'a [u8],
+    pub data: &'a [u8],
 }
 
 impl<'a> Memcard<'a> {
     pub fn parse(src: &'a [u8]) -> Result<Self, MemcardError> {
         let header = CardHeader::parse(src)?;
         let header_block = bytes::slice_at(src, HEADER_AT, CARD_BLOCK)
-            .ok_or(MemcardError::Truncated { at: HEADER_AT })?;
+            .ok_or(MemcardError::Truncated { at: src.len() })?;
         let directory = bytes::slice_at(src, DIRECTORY_AT, CARD_BLOCK)
-            .ok_or(MemcardError::Truncated { at: DIRECTORY_AT })?;
+            .ok_or(MemcardError::Truncated { at: src.len() })?;
         let block_map = bytes::slice_at(src, BAT_AT, CARD_BLOCK)
-            .ok_or(MemcardError::Truncated { at: BAT_AT })?;
+            .ok_or(MemcardError::Truncated { at: src.len() })?;
+        let data = src
+            .get(DATA_AT..)
+            .ok_or(MemcardError::Truncated { at: src.len() })?;
         Ok(Self {
             header,
             header_block,
             directory,
             block_map,
+            data,
         })
     }
 
@@ -355,6 +361,24 @@ impl<'a> Memcard<'a> {
     pub fn block_map(&self) -> Option<&'a [u8]> {
         self.block_map
             .get(BAT_MAP_AT..BAT_MAP_AT + BAT_MAP_ENTRIES * 2)
+    }
+
+    /// The file data of a directory entry, following the block allocation map.
+    pub fn file(&self, entry: &DirectoryEntry) -> Option<Vec<u8>> {
+        let map = self.block_map()?;
+        let mut out = Vec::with_capacity(usize::from(entry.block_count) * CARD_BLOCK);
+        let mut block = entry.first_block;
+        for _ in 0..entry.block_count {
+            let index = usize::from(block).checked_sub(FILESYSTEM_BLOCKS)?;
+            let at = index.checked_mul(CARD_BLOCK)?;
+            out.extend_from_slice(self.data.get(at..at.checked_add(CARD_BLOCK)?)?);
+            let next = bytes::be16_at(map, index * 2)?;
+            if next == 0xFFFF {
+                break;
+            }
+            block = next;
+        }
+        Some(out)
     }
 
     pub fn header_checksums_ok(&self) -> bool {
@@ -513,7 +537,7 @@ mod tests {
     }
 
     fn card_fixture() -> Vec<u8> {
-        let mut out = vec![0_u8; CARD_BLOCK * FILESYSTEM_BLOCKS];
+        let mut out = vec![0_u8; CARD_BLOCK * (FILESYSTEM_BLOCKS + 1)];
         out[DIRECTORY_AT..DIRECTORY_AT + CARD_BLOCK].fill(0xFF);
         out[FORMAT_TIME_AT..FORMAT_TIME_AT + 8].copy_from_slice(&0x1234_u64.to_be_bytes());
         out[CARD_ID_AT..CARD_ID_AT + 4].copy_from_slice(&0xABCD_u32.to_be_bytes());
@@ -524,6 +548,10 @@ mod tests {
         out[HEADER_CHECKSUM_AT + 2..HEADER_CHECKSUM_AT + 4].copy_from_slice(&inv.to_be_bytes());
 
         out[DIRECTORY_AT..DIRECTORY_AT + 4].copy_from_slice(b"GTST");
+        out[DIRECTORY_AT + FIRST_BLOCK_AT..DIRECTORY_AT + FIRST_BLOCK_AT + 2]
+            .copy_from_slice(&5_u16.to_be_bytes());
+        out[DIRECTORY_AT + BLOCK_COUNT_AT..DIRECTORY_AT + BLOCK_COUNT_AT + 2]
+            .copy_from_slice(&1_u16.to_be_bytes());
         out[DIRECTORY_AT + 0x1FFA..DIRECTORY_AT + 0x1FFC].copy_from_slice(&5_u16.to_be_bytes());
         let (sum, inv) = checksums(&out[DIRECTORY_AT..DIRECTORY_AT + DIR_CHECKSUM_AT]).unwrap();
         out[DIRECTORY_AT + DIR_CHECKSUM_AT..DIRECTORY_AT + DIR_CHECKSUM_AT + 2]
@@ -537,6 +565,7 @@ mod tests {
         let (sum, inv) = checksums(&out[BAT_AT + 4..BAT_AT + CARD_BLOCK]).unwrap();
         out[BAT_AT..BAT_AT + 2].copy_from_slice(&sum.to_be_bytes());
         out[BAT_AT + 2..BAT_AT + 4].copy_from_slice(&inv.to_be_bytes());
+        out[DATA_AT..DATA_AT + 4].copy_from_slice(&[0xAA; 4]);
         out
     }
 
@@ -556,11 +585,14 @@ mod tests {
         assert_eq!(card.block_map().unwrap().len(), 0xFFB * 2);
         assert_eq!(
             checksums(&bytes[BAT_AT + 4..BAT_AT + CARD_BLOCK]),
-            Some((1, 0xFFFE))
+            Some((0x80, 0xEF82))
         );
         let entries = card.entries();
         assert_eq!(entries.len(), 1);
         assert_eq!(entries[0].game_code, b"GTST");
+        let file = card.file(&entries[0]).unwrap();
+        assert_eq!(file.len(), CARD_BLOCK);
+        assert_eq!(&file[..4], &[0xAA; 4]);
         let mut broken = bytes;
         broken[DIRECTORY_AT + 0x40] ^= 0xFF;
         let card = Memcard::parse(&broken).unwrap();
