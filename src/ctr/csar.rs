@@ -194,61 +194,110 @@ impl<'a> Csar<'a> {
     }
 
     /// The number of files in the File List.
-    pub fn file_count(&self) -> Option<u32> {
-        let (_, list) = self.info_list(FILE_LIST_ID)?;
+    pub fn file_count(&self) -> Result<Option<u32>, CsarError> {
+        let Some((_, list)) = self.info_list(FILE_LIST_ID) else {
+            return Ok(None);
+        };
         self.word(list)
+            .map(Some)
+            .ok_or(CsarError::Truncated { at: list })
     }
 
     /// Where a file entry points, by index in the File List.
-    pub fn file_location(&self, index: usize) -> Option<FileLocation<'a>> {
-        let (_, list) = self.info_list(FILE_LIST_ID)?;
-        let count = self.word(list)? as usize;
+    pub fn file_location(&self, index: usize) -> Result<Option<FileLocation<'a>>, CsarError> {
+        let Some((_, list)) = self.info_list(FILE_LIST_ID) else {
+            return Ok(None);
+        };
+        let count = self.word(list).ok_or(CsarError::Truncated { at: list })? as usize;
         if index >= count {
-            return None;
+            return Ok(None);
         }
         let entry_at = list
-            .checked_add(4)?
-            .checked_add(index.checked_mul(FILE_LIST_ENTRY_LEN)?)?;
-        if self.word(entry_at)? != 0x220A {
-            return None;
+            .checked_add(4)
+            .and_then(|at| at.checked_add(index.checked_mul(FILE_LIST_ENTRY_LEN)?))
+            .ok_or(CsarError::Truncated { at: list })?;
+        let entry_ref = self
+            .word(entry_at)
+            .ok_or(CsarError::Truncated { at: entry_at })?;
+        if entry_ref != 0x220A {
+            return Err(CsarError::BadHeader {
+                at: entry_at,
+                detail: "not a file entry",
+            });
         }
-        let entry = list.checked_add(self.word(entry_at + 4)? as usize)?;
-        if self.word(entry)? == EXT_EXTERNAL_ID {
-            let name_at = entry.checked_add(FILE_ENTRY_DATA_AT)?;
-            let name = bytes::c_str_at(self.src, name_at)?;
-            let name = std::str::from_utf8(name).ok()?;
-            return Some(FileLocation::External(name));
+        let entry = list
+            .checked_add(
+                self.word(entry_at + 4)
+                    .ok_or(CsarError::Truncated { at: entry_at + 4 })? as usize,
+            )
+            .ok_or(CsarError::Truncated { at: entry_at })?;
+        if self.word(entry).ok_or(CsarError::Truncated { at: entry })? == EXT_EXTERNAL_ID {
+            let name_at = entry
+                .checked_add(FILE_ENTRY_DATA_AT)
+                .ok_or(CsarError::Truncated { at: entry })?;
+            let name = bytes::c_str_at(self.src, name_at).ok_or(CsarError::BadHeader {
+                at: name_at,
+                detail: "unterminated name",
+            })?;
+            let name = std::str::from_utf8(name).map_err(|_| CsarError::BadName { at: name_at })?;
+            return Ok(Some(FileLocation::External(name)));
         }
-        let ref_id = self.word(entry + FILE_ENTRY_DATA_AT)?;
+        let ref_id = self
+            .word(entry + FILE_ENTRY_DATA_AT)
+            .ok_or(CsarError::Truncated { at: entry })?;
         if ref_id != EXT_INTERNAL_ID && ref_id != EXT_GROUP_ID {
-            return None;
+            return Err(CsarError::BadHeader {
+                at: entry,
+                detail: "unknown file reference",
+            });
         }
-        Some(FileLocation::Internal {
-            offset: self.word(entry + DATA_OFFSET_AT)?,
-            size: self.word(entry + DATA_SIZE_AT)?,
-        })
+        Ok(Some(FileLocation::Internal {
+            offset: self
+                .word(entry + DATA_OFFSET_AT)
+                .ok_or(CsarError::Truncated { at: entry })?,
+            size: self
+                .word(entry + DATA_SIZE_AT)
+                .ok_or(CsarError::Truncated { at: entry })?,
+        }))
     }
 
     /// The bytes of an internal file entry.
-    pub fn file(&self, index: usize) -> Option<&'a [u8]> {
+    pub fn file(&self, index: usize) -> Result<Option<&'a [u8]>, CsarError> {
         match self.file_location(index)? {
-            FileLocation::Internal { offset, size } => {
+            Some(FileLocation::Internal { offset, size }) => {
                 let at = self
                     .file
                     .offset
-                    .checked_add(8)?
-                    .checked_add(offset as usize)?;
-                let end = at.checked_add(size as usize)?;
-                if end > self.file.offset.checked_add(self.file.size)? {
-                    return None;
+                    .checked_add(8)
+                    .and_then(|at| at.checked_add(offset as usize))
+                    .ok_or(CsarError::Truncated {
+                        at: self.file.offset,
+                    })?;
+                let end = at
+                    .checked_add(size as usize)
+                    .ok_or(CsarError::Truncated { at })?;
+                let block_end =
+                    self.file
+                        .offset
+                        .checked_add(self.file.size)
+                        .ok_or(CsarError::Truncated {
+                            at: self.file.offset,
+                        })?;
+                if end > block_end {
+                    return Err(CsarError::BadHeader {
+                        at,
+                        detail: "file outside the FILE block",
+                    });
                 }
-                self.src.get(at..end)
+                self.src
+                    .get(at..end)
+                    .map(Some)
+                    .ok_or(CsarError::Truncated { at })
             }
-            FileLocation::External(_) => None,
+            Some(FileLocation::External(_)) | None => Ok(None),
         }
     }
 
-    /// The filename strings in the STRG block.
     pub fn names(&self) -> Result<Vec<&'a str>, CsarError> {
         let strg = self.strg.ok_or(CsarError::BadHeader {
             at: 0,
@@ -425,21 +474,21 @@ mod tests {
                 size: 0xE0
             }
         );
-        assert_eq!(csar.file_count(), Some(2));
-        assert_eq!(csar.file(0), Some(&[0xAA; 4][..]));
+        assert_eq!(csar.file_count().unwrap(), Some(2));
+        assert_eq!(csar.file(0).unwrap(), Some(&[0xAA; 4][..]));
         assert_eq!(
-            csar.file_location(0),
+            csar.file_location(0).unwrap(),
             Some(FileLocation::Internal {
                 offset: 0x18,
                 size: 4
             })
         );
         assert_eq!(
-            csar.file_location(1),
+            csar.file_location(1).unwrap(),
             Some(FileLocation::External("stream/a"))
         );
-        assert_eq!(csar.file(1), None);
-        assert_eq!(csar.file(2), None);
+        assert_eq!(csar.file(1).unwrap(), None);
+        assert_eq!(csar.file(2).unwrap(), None);
         assert_eq!(csar.names().unwrap(), ["BGM_01", "SE_01"]);
     }
 
