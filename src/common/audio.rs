@@ -111,7 +111,10 @@ pub fn deinterleave(
         return None;
     }
     if channels == 1 {
-        return Some(vec![data.get(..output_size)?.to_vec()]);
+        let mut out = vec![0_u8; output_size];
+        let copy = data.len().min(output_size);
+        out[..copy].copy_from_slice(data.get(..copy)?);
+        return Some(vec![out]);
     }
     if interleave == 0 || data.len() % channels != 0 {
         return None;
@@ -120,7 +123,7 @@ pub fn deinterleave(
     let in_blocks = input_size.div_ceil(interleave);
     let out_blocks = output_size.div_ceil(interleave);
     if in_blocks == 0 || out_blocks == 0 {
-        return Some(vec![Vec::new(); channels]);
+        return Some((0..channels).map(|_| vec![0_u8; output_size]).collect());
     }
     let last_in = input_size - (in_blocks - 1) * interleave;
     let last_out = output_size - (out_blocks - 1) * interleave;

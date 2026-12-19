@@ -247,7 +247,7 @@ impl<'a> Brstm<'a> {
                     .copied()
                     .unwrap_or([0; COEF_COUNT]);
                 let mut pcm = audio::dsp_adpcm_decode(data, &coefficients);
-                pcm.truncate(samples as usize);
+                pcm.resize(samples as usize, 0);
                 pcm
             })
             .collect())

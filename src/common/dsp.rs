@@ -215,7 +215,7 @@ impl<'a> Dsp<'a> {
                 };
                 let mut samples =
                     audio::dsp_adpcm_decode_with_history(&data, &channel.coefficients, history);
-                samples.truncate(count);
+                samples.resize(count, 0);
                 samples
             })
             .collect()

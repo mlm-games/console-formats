@@ -399,7 +399,7 @@ impl<'a> Bfstm<'a> {
             .map(|(index, data)| {
                 let coefficients = self.info.coefs.get(index).copied().unwrap_or([0; 16]);
                 let mut pcm = audio::dsp_adpcm_decode(data, &coefficients);
-                pcm.truncate(self.info.samples as usize);
+                pcm.resize(self.info.samples as usize, 0);
                 pcm
             })
             .collect())
