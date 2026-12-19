@@ -7,6 +7,7 @@
 //! and the address of the two comments. A GCI file is that entry followed by
 //! the file data, 0x2000 bytes per block.
 
+use super::image::{self, Format};
 use crate::common::bytes;
 
 pub const DIR_ENTRY_LEN: usize = 0x40;
@@ -28,6 +29,10 @@ const COPY_COUNTER_AT: usize = 0x35;
 const FIRST_BLOCK_AT: usize = 0x36;
 const BLOCK_COUNT_AT: usize = 0x38;
 const COMMENTS_AT: usize = 0x3C;
+const BANNER_WIDTH: usize = 96;
+const BANNER_HEIGHT: usize = 32;
+const ICON_SIZE: usize = 32;
+const PALETTE_LEN: usize = 0x200;
 
 #[derive(Debug)]
 pub enum MemcardError {
@@ -116,6 +121,108 @@ impl<'a> DirectoryEntry<'a> {
         }
         Some(((self.animation_speed >> (icon * 2)) & 0x03) as u8)
     }
+
+    /// The banner and icon frames stored at `data`, the image data the entry
+    /// points at. Palettes are RGB5A3 and follow the pixels they belong to.
+    pub fn images(&self, data: &'a [u8]) -> Option<Vec<TiledImage<'a>>> {
+        let mut at = 0;
+        let mut images = Vec::new();
+        if self.has_banner() {
+            let format = if self.banner_ci8() {
+                Format::Ci8
+            } else {
+                Format::Rgb5a3
+            };
+            let len = pixel_len(format, BANNER_WIDTH, BANNER_HEIGHT);
+            let pixels = bytes::slice_at(data, at, len)?;
+            at += len;
+            let palette = if format == Format::Ci8 {
+                let palette = bytes::slice_at(data, at, PALETTE_LEN)?;
+                at += PALETTE_LEN;
+                palette
+            } else {
+                &[]
+            };
+            images.push(TiledImage {
+                width: BANNER_WIDTH,
+                height: BANNER_HEIGHT,
+                format,
+                data: pixels,
+                palette,
+            });
+        }
+        let mut frames = Vec::new();
+        let mut needs_shared = false;
+        for icon in 0..8 {
+            if self.icon_speed(icon)? == 0 {
+                break;
+            }
+            let graphics = self.icon_graphics(icon)?;
+            let format = match graphics {
+                1 => Format::Rgb5a3,
+                0 | 2 => Format::Ci8,
+                _ => return None,
+            };
+            let len = pixel_len(format, ICON_SIZE, ICON_SIZE);
+            let pixels = bytes::slice_at(data, at, len)?;
+            at += len;
+            let palette = if format == Format::Ci8 && graphics == 2 {
+                let palette = bytes::slice_at(data, at, PALETTE_LEN)?;
+                at += PALETTE_LEN;
+                Some(palette)
+            } else {
+                if format == Format::Ci8 {
+                    needs_shared = true;
+                }
+                None
+            };
+            frames.push((format, pixels, palette));
+        }
+        let shared = if needs_shared {
+            bytes::slice_at(data, at, PALETTE_LEN)?
+        } else {
+            &[]
+        };
+        for (format, pixels, palette) in frames {
+            images.push(TiledImage {
+                width: ICON_SIZE,
+                height: ICON_SIZE,
+                format,
+                data: pixels,
+                palette: palette.unwrap_or(shared),
+            });
+        }
+        Some(images)
+    }
+}
+
+fn pixel_len(format: Format, width: usize, height: usize) -> usize {
+    let texels = width * height;
+    match format {
+        Format::Rgb5a3 => texels * 2,
+        Format::Ci8 => texels,
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct TiledImage<'a> {
+    pub width: usize,
+    pub height: usize,
+    pub format: Format,
+    pub data: &'a [u8],
+    pub palette: &'a [u8],
+}
+
+impl TiledImage<'_> {
+    pub fn decode_rgba(&self) -> Option<Vec<u8>> {
+        image::decode(
+            self.format,
+            self.width,
+            self.height,
+            self.data,
+            self.palette,
+        )
+    }
 }
 
 #[derive(Debug)]
@@ -192,6 +299,51 @@ mod tests {
         assert_eq!(entry.icon_speed(0), Some(1));
         assert_eq!(entry.icon_speed(1), Some(3));
         assert_eq!(entry.icon_speed(8), None);
+    }
+
+    fn image_entry(image_key: u8, icon_format: u16, animation_speed: u16) -> Vec<u8> {
+        let mut out = vec![0_u8; DIR_ENTRY_LEN];
+        out[IMAGE_KEY_AT] = image_key;
+        out[ICON_FORMAT_AT..ICON_FORMAT_AT + 2].copy_from_slice(&icon_format.to_be_bytes());
+        out[ANIMATION_SPEED_AT..ANIMATION_SPEED_AT + 2]
+            .copy_from_slice(&animation_speed.to_be_bytes());
+        out
+    }
+
+    #[test]
+    fn reads_banner_and_icon_images() {
+        let entry_bytes = image_entry(0x02, 0b01, 0b01);
+        let entry = DirectoryEntry::parse(&entry_bytes).unwrap();
+        let mut data = vec![0_u8; 0x1800 + 0x800];
+        data[0..2].copy_from_slice(&0x7C00_u16.to_be_bytes());
+        data[0x1800..0x1802].copy_from_slice(&0x03E0_u16.to_be_bytes());
+        let images = entry.images(&data).unwrap();
+        assert_eq!(images.len(), 2);
+        assert_eq!((images[0].width, images[0].height), (96, 32));
+        assert_eq!(images[0].format, Format::Rgb5a3);
+        assert_eq!(&images[0].decode_rgba().unwrap()[..4], &[255, 0, 0, 255]);
+        assert_eq!((images[1].width, images[1].height), (32, 32));
+        assert_eq!(&images[1].decode_rgba().unwrap()[..4], &[0, 255, 0, 255]);
+    }
+
+    #[test]
+    fn reads_ci8_images_with_shared_palettes() {
+        let entry_bytes = image_entry(0x06, 0b00, 0b11);
+        let entry = DirectoryEntry::parse(&entry_bytes).unwrap();
+        let banner_palette = 0xC00;
+        let icons = banner_palette + 0x200;
+        let shared = icons + 0x800;
+        let mut data = vec![0_u8; shared + 0x200];
+        data[banner_palette..banner_palette + 2].copy_from_slice(&0x7C00_u16.to_be_bytes());
+        data[shared..shared + 2].copy_from_slice(&0x03E0_u16.to_be_bytes());
+        let images = entry.images(&data).unwrap();
+        assert_eq!(images.len(), 3);
+        assert_eq!(images[0].format, Format::Ci8);
+        assert_eq!(images[0].palette.len(), 0x200);
+        assert_eq!(images[1].palette.len(), 0x200);
+        assert_eq!(images[2].palette, images[1].palette);
+        assert_eq!(&images[0].decode_rgba().unwrap()[..4], &[255, 0, 0, 255]);
+        assert_eq!(&images[1].decode_rgba().unwrap()[..4], &[0, 255, 0, 255]);
     }
 
     #[test]
