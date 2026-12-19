@@ -856,9 +856,9 @@ mod tests {
         word(&mut out, 0x254, 0x40);
         word(&mut out, 0x258, 1);
         word(&mut out, 0x25C, STRG_FILE_ID);
-        word(&mut out, 0x260, 0x0C);
+        word(&mut out, 0x260, 0x10);
         word(&mut out, 0x264, 4);
-        out[0x264..0x268].copy_from_slice(b"BGM\0");
+        out[0x268..0x26C].copy_from_slice(b"BGM\0");
         word(&mut out, 0x288, 0);
         word(&mut out, 0x28C, 2);
         word(&mut out, 0x294, 1);
