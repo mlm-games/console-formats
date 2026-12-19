@@ -251,6 +251,160 @@ impl<'a> Gci<'a> {
     }
 }
 
+pub const CARD_BLOCK: usize = 0x2000;
+pub const FILESYSTEM_BLOCKS: usize = 5;
+pub const DIR_ENTRY_MAX: usize = 127;
+
+const HEADER_AT: usize = 0x0000;
+const DIRECTORY_AT: usize = 0x2000;
+const BAT_AT: usize = 0x6000;
+const FORMAT_TIME_AT: usize = 0x0C;
+const CARD_ID_AT: usize = 0x14;
+const CARD_SIZE_AT: usize = 0x22;
+const ENCODING_AT: usize = 0x24;
+const HEADER_UPDATE_AT: usize = 0x1FA;
+const HEADER_CHECKSUM_AT: usize = 0x1FC;
+const DIR_CHECKSUM_AT: usize = 0x1FFC;
+const BAT_FREE_AT: usize = 0x06;
+const BAT_LAST_AT: usize = 0x08;
+const BAT_MAP_AT: usize = 0x0A;
+const BAT_MAP_LEN: usize = 0x0FFC;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CardHeader {
+    pub format_time: u64,
+    pub card_id: u32,
+    pub size_mbits: u16,
+    pub encoding: u16,
+    pub update_counter: u16,
+    pub checksum: u16,
+    pub inverse_checksum: u16,
+}
+
+impl CardHeader {
+    pub fn parse(src: &[u8]) -> Result<Self, MemcardError> {
+        if src.len() < CARD_BLOCK {
+            return Err(MemcardError::Truncated { at: src.len() });
+        }
+        Ok(Self {
+            format_time: bytes::be64_at(src, FORMAT_TIME_AT).unwrap_or(0),
+            card_id: bytes::be32_at(src, CARD_ID_AT).unwrap_or(0),
+            size_mbits: bytes::be16_at(src, CARD_SIZE_AT).unwrap_or(0),
+            encoding: bytes::be16_at(src, ENCODING_AT).unwrap_or(0),
+            update_counter: bytes::be16_at(src, HEADER_UPDATE_AT).unwrap_or(0),
+            checksum: bytes::be16_at(src, HEADER_CHECKSUM_AT).unwrap_or(0),
+            inverse_checksum: bytes::be16_at(src, HEADER_CHECKSUM_AT + 2).unwrap_or(0),
+        })
+    }
+}
+
+/// A raw memory card image: header, directory and block allocation map.
+pub struct Memcard<'a> {
+    pub header: CardHeader,
+    pub header_block: &'a [u8],
+    pub directory: &'a [u8],
+    pub block_map: &'a [u8],
+}
+
+impl<'a> Memcard<'a> {
+    pub fn parse(src: &'a [u8]) -> Result<Self, MemcardError> {
+        let header = CardHeader::parse(src)?;
+        let header_block = bytes::slice_at(src, HEADER_AT, CARD_BLOCK)
+            .ok_or(MemcardError::Truncated { at: HEADER_AT })?;
+        let directory = bytes::slice_at(src, DIRECTORY_AT, CARD_BLOCK)
+            .ok_or(MemcardError::Truncated { at: DIRECTORY_AT })?;
+        let block_map = bytes::slice_at(src, BAT_AT, CARD_BLOCK)
+            .ok_or(MemcardError::Truncated { at: BAT_AT })?;
+        Ok(Self {
+            header,
+            header_block,
+            directory,
+            block_map,
+        })
+    }
+
+    /// The used directory entries.
+    pub fn entries(&self) -> Vec<DirectoryEntry<'a>> {
+        (0..DIR_ENTRY_MAX)
+            .filter_map(|index| {
+                let at = index * DIR_ENTRY_LEN;
+                let entry = self.directory.get(at..at + DIR_ENTRY_LEN)?;
+                let game_code = entry.get(..GAME_CODE_LEN)?;
+                if game_code == &[0xFF; GAME_CODE_LEN][..] || game_code == &[0; GAME_CODE_LEN][..] {
+                    return None;
+                }
+                DirectoryEntry::parse(entry).ok()
+            })
+            .collect()
+    }
+
+    pub fn free_blocks(&self) -> Option<u16> {
+        bytes::be16_at(self.block_map, BAT_FREE_AT)
+    }
+
+    pub fn last_allocated_block(&self) -> Option<u16> {
+        bytes::be16_at(self.block_map, BAT_LAST_AT)
+    }
+
+    pub fn block_map(&self) -> Option<&'a [u8]> {
+        self.block_map.get(BAT_MAP_AT..BAT_MAP_AT + BAT_MAP_LEN)
+    }
+
+    pub fn header_checksums_ok(&self) -> bool {
+        checksums_match(self.header_block, HEADER_CHECKSUM_AT)
+    }
+
+    pub fn directory_checksums_ok(&self) -> bool {
+        checksums_match(self.directory, DIR_CHECKSUM_AT)
+    }
+
+    pub fn block_map_checksums_ok(&self) -> bool {
+        let (Some(sum), Some(inverse)) = (
+            bytes::be16_at(self.block_map, 0),
+            bytes::be16_at(self.block_map, 2),
+        ) else {
+            return false;
+        };
+        checksums(self.block_map.get(4..).unwrap_or(&[]))
+            .map(|(c1, c2)| c1 == sum && c2 == inverse)
+            .unwrap_or(false)
+    }
+}
+
+fn checksums_match(block: &[u8], checksum_at: usize) -> bool {
+    let (Some(sum), Some(inverse)) = (
+        bytes::be16_at(block, checksum_at),
+        bytes::be16_at(block, checksum_at + 2),
+    ) else {
+        return false;
+    };
+    checksums(block.get(..checksum_at).unwrap_or(&[]))
+        .map(|(c1, c2)| c1 == sum && c2 == inverse)
+        .unwrap_or(false)
+}
+
+/// The additive checksum and its inverse over big-endian u16 words, as the
+/// card's header, directory and block map store them.
+pub fn checksums(data: &[u8]) -> Option<(u16, u16)> {
+    if data.len() % 2 != 0 {
+        return None;
+    }
+    let mut sum = 0_u16;
+    let mut inverse = 0_u16;
+    for pair in data.chunks_exact(2) {
+        let value = u16::from_be_bytes([pair[0], pair[1]]);
+        sum = sum.wrapping_add(value);
+        inverse = inverse.wrapping_add(value ^ 0xFFFF);
+    }
+    if sum == 0xFFFF {
+        sum = 0;
+    }
+    if inverse == 0xFFFF {
+        inverse = 0;
+    }
+    Some((sum, inverse))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -349,6 +503,61 @@ mod tests {
         assert_eq!(images[2].palette, images[1].palette);
         assert_eq!(&images[0].decode_rgba().unwrap()[..4], &[255, 0, 0, 255]);
         assert_eq!(&images[1].decode_rgba().unwrap()[..4], &[0, 255, 0, 255]);
+    }
+
+    fn card_fixture() -> Vec<u8> {
+        let mut out = vec![0_u8; CARD_BLOCK * FILESYSTEM_BLOCKS];
+        out[FORMAT_TIME_AT..FORMAT_TIME_AT + 8].copy_from_slice(&0x1234_u64.to_be_bytes());
+        out[CARD_ID_AT..CARD_ID_AT + 4].copy_from_slice(&0xABCD_u32.to_be_bytes());
+        out[CARD_SIZE_AT..CARD_SIZE_AT + 2].copy_from_slice(&0x40_u16.to_be_bytes());
+        out[HEADER_UPDATE_AT..HEADER_UPDATE_AT + 2].copy_from_slice(&3_u16.to_be_bytes());
+        let (sum, inv) = checksums(&out[..HEADER_CHECKSUM_AT]).unwrap();
+        out[HEADER_CHECKSUM_AT..HEADER_CHECKSUM_AT + 2].copy_from_slice(&sum.to_be_bytes());
+        out[HEADER_CHECKSUM_AT + 2..HEADER_CHECKSUM_AT + 4].copy_from_slice(&inv.to_be_bytes());
+
+        out[DIRECTORY_AT..DIRECTORY_AT + 4].copy_from_slice(b"GTST");
+        let (sum, inv) = checksums(&out[DIRECTORY_AT..DIRECTORY_AT + DIR_CHECKSUM_AT]).unwrap();
+        out[DIRECTORY_AT + DIR_CHECKSUM_AT..DIRECTORY_AT + DIR_CHECKSUM_AT + 2]
+            .copy_from_slice(&sum.to_be_bytes());
+        out[DIRECTORY_AT + DIR_CHECKSUM_AT + 2..DIRECTORY_AT + DIR_CHECKSUM_AT + 4]
+            .copy_from_slice(&inv.to_be_bytes());
+
+        out[BAT_AT + BAT_FREE_AT..BAT_AT + BAT_FREE_AT + 2]
+            .copy_from_slice(&0x7F_u16.to_be_bytes());
+        let (sum, inv) = checksums(&out[BAT_AT + 4..BAT_AT + CARD_BLOCK]).unwrap();
+        out[BAT_AT..BAT_AT + 2].copy_from_slice(&sum.to_be_bytes());
+        out[BAT_AT + 2..BAT_AT + 4].copy_from_slice(&inv.to_be_bytes());
+        out
+    }
+
+    #[test]
+    fn reads_a_raw_card() {
+        let bytes = card_fixture();
+        let card = Memcard::parse(&bytes).unwrap();
+        assert_eq!(card.header.format_time, 0x1234);
+        assert_eq!(card.header.card_id, 0xABCD);
+        assert_eq!(card.header.size_mbits, 0x40);
+        assert_eq!(card.header.update_counter, 3);
+        assert!(card.header_checksums_ok());
+        assert!(card.directory_checksums_ok());
+        assert!(card.block_map_checksums_ok());
+        assert_eq!(card.free_blocks(), Some(0x7F));
+        assert_eq!(card.last_allocated_block(), Some(0));
+        assert_eq!(card.block_map().unwrap().len(), BAT_MAP_LEN);
+        let entries = card.entries();
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].game_code, b"GTST");
+        let mut broken = bytes;
+        broken[DIRECTORY_AT + 0x40] ^= 0xFF;
+        let card = Memcard::parse(&broken).unwrap();
+        assert!(!card.directory_checksums_ok());
+    }
+
+    #[test]
+    fn checksums_sum_and_invert() {
+        assert_eq!(checksums(&[0x00, 0x01, 0xFF, 0xFE]), Some((0, 0)));
+        assert_eq!(checksums(&[0x12, 0x34]), Some((0x1234, 0xEDCB)));
+        assert_eq!(checksums(&[0x12]), None);
     }
 
     #[test]
