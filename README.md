@@ -9,8 +9,8 @@ out-of-bounds read.
 - `ctr/` — 3DS: the NCSD cartridge image (`ncsd`) and NCCH content
   containers (`ncch`), header and region metadata, SMDH icons and titles
   (`smdh`), and CSAR sound archives (`csar`).
-- `gba/` — Game Boy Advance: the cartridge header with its complement check
-  (`rom`), and 4bpp/8bpp tile graphics with BGR555 palettes (`tile`).
+- `gba/` — Game Boy Advance: 4bpp/8bpp tile graphics with BGR555
+  palettes (`tile`). Cartridge headers live in the `gba_cart` crate.
 - `gc/` — GameCube: disc image + FST (`disc`, via `nod` for RVZ containers),
   Yaz0/RARC/REL archives (`archive`), J3D animation chunks and vertex-format
   tables (`j3d`), J2D pane layouts (`j2d`), DZS stage tables (`dzs`), THP

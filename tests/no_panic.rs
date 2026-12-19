@@ -71,7 +71,6 @@ fn feed(data: &[u8]) {
     let _ = Banner::parse(data);
     let _ = image::decode(Format::Rgb5a3, 4, 4, data, &[]);
     let _ = image::decode(Format::Ci8, 8, 4, data, &[]);
-    let _ = rom::Header::parse(data);
     let _ = tile::decode(data, Bpp::Four, &[], 2, 2);
     let _ = tile::decode(data, Bpp::Eight, &[], 2, 2);
     let _ = Aifc::parse(data);
