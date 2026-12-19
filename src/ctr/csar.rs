@@ -402,7 +402,7 @@ mod tests {
         assert_eq!(
             csar.file,
             Block {
-                offset: 0x120,
+                offset: 0x1A0,
                 size: 0xE0
             }
         );
