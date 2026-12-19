@@ -373,7 +373,7 @@ dependencies = [
 
 [[package]]
 name = "console-formats"
-version = "0.2.6"
+version = "0.2.7"
 dependencies = [
  "bcn-decode",
  "bevy_ecs",
