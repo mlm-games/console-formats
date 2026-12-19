@@ -80,6 +80,38 @@ impl ByteOrder {
     }
 }
 
+/// The advanced homebrew header convention, present when 0x3C reads `ED`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct HomebrewHeader {
+    /// Suggested controller hardware per port, 0 for no information.
+    pub controllers: [u8; 4],
+    /// Whether the ROM embeds a metadata ZIP.
+    pub metadata: bool,
+    /// The savetype bitfield: RTC, region-free, expansion pak and save type.
+    pub save_type: u8,
+}
+
+impl HomebrewHeader {
+    pub fn rtc(&self) -> bool {
+        self.save_type & 0x01 != 0
+    }
+
+    pub fn region_free(&self) -> bool {
+        self.save_type & 0x02 != 0
+    }
+
+    /// 0 unspecified, 1 unused, 2 recommended, 3 required.
+    pub fn expansion_pak(&self) -> u8 {
+        (self.save_type >> 2) & 0x03
+    }
+
+    /// 0 none, 1 4K EEPROM, 2 16K EEPROM, 3 256K SRAM, 4 768K SRAM, 5 Flash
+    /// RAM, 6 1M SRAM.
+    pub fn save_kind(&self) -> u8 {
+        self.save_type >> 4
+    }
+}
+
 #[derive(Debug, Clone, Copy)]
 pub struct RomHeader<'a> {
     pub order: ByteOrder,
@@ -95,6 +127,8 @@ pub struct RomHeader<'a> {
     /// The 4-byte game code: category, two unique characters, destination.
     pub game_code: [u8; GAME_CODE_LEN],
     pub version: u8,
+    /// The homebrew header fields, when the `ED` marker is present.
+    pub homebrew: Option<HomebrewHeader>,
     /// The IPL3 boot code, still in the dump's byte order.
     pub ipl3: &'a [u8],
 }
@@ -119,6 +153,15 @@ impl<'a> RomHeader<'a> {
         let mut game_code = [0_u8; GAME_CODE_LEN];
         game_code.copy_from_slice(&head[GAME_CODE_AT..GAME_CODE_AT + GAME_CODE_LEN]);
         let version = head[VERSION_AT];
+        let homebrew = if head.get(0x3C..0x3E) == Some(&b"ED"[..]) {
+            Some(HomebrewHeader {
+                controllers: [head[0x34], head[0x35], head[0x36], head[0x37]],
+                metadata: head[0x38] & 1 != 0,
+                save_type: head[VERSION_AT],
+            })
+        } else {
+            None
+        };
         let ipl3 = bytes::slice_at(src, HEADER_LEN, IPL3_LEN)
             .ok_or(RomError::Truncated { at: HEADER_LEN })?;
         Ok(Self {
@@ -131,6 +174,7 @@ impl<'a> RomHeader<'a> {
             title,
             game_code,
             version,
+            homebrew,
             ipl3,
         })
     }
@@ -225,6 +269,7 @@ mod tests {
             assert!(header.title.starts_with(b"TEST GAME"));
             assert_eq!(header.game_code, *b"NTSE");
             assert_eq!(header.version, 2);
+            assert!(header.homebrew.is_none());
             assert_eq!(header.ipl3.len(), IPL3_LEN);
             let expected: Vec<u8> = (0..IPL3_LEN).map(|index| index as u8).collect();
             assert_eq!(header.normalized_ipl3(), expected);
@@ -255,6 +300,23 @@ mod tests {
         let mut z64 = [0x80, 0x37, 0x12, 0x40];
         ByteOrder::BigEndian.normalize(&mut z64);
         assert_eq!(z64, [0x80, 0x37, 0x12, 0x40]);
+    }
+
+    #[test]
+    fn reads_the_homebrew_header() {
+        let mut bytes = be_header();
+        bytes[0x34..0x38].copy_from_slice(&[1, 2, 3, 4]);
+        bytes[0x38] = 1;
+        bytes[0x3C..0x3E].copy_from_slice(b"ED");
+        bytes[0x3F] = 0x21;
+        let header = RomHeader::parse(&bytes).unwrap();
+        let homebrew = header.homebrew.unwrap();
+        assert_eq!(homebrew.controllers, [1, 2, 3, 4]);
+        assert!(homebrew.metadata);
+        assert!(homebrew.rtc());
+        assert!(!homebrew.region_free());
+        assert_eq!(homebrew.expansion_pak(), 0);
+        assert_eq!(homebrew.save_kind(), 2);
     }
 
     #[test]
