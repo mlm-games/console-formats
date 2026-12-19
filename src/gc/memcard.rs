@@ -129,7 +129,7 @@ impl<'a> DirectoryEntry<'a> {
 
     /// The banner and icon frames stored at `data`, the image data the entry
     /// points at. Palettes are RGB5A3 and follow the pixels they belong to.
-    pub fn images(&self, data: &'a [u8]) -> Option<Vec<TiledImage<'a>>> {
+    pub fn images<'b>(&self, data: &'b [u8]) -> Option<Vec<TiledImage<'b>>> {
         let mut at = 0;
         let mut images = Vec::new();
         if self.has_banner() {
@@ -163,6 +163,12 @@ impl<'a> DirectoryEntry<'a> {
                 break;
             }
             let graphics = self.icon_graphics(icon)?;
+            if graphics == 0 {
+                if icon == 0 {
+                    break;
+                }
+                continue;
+            }
             let format = match graphics {
                 1 | 3 => Format::Ci8,
                 2 => Format::Rgb5a3,
@@ -268,7 +274,7 @@ const DIR_CHECKSUM_AT: usize = 0x1FFC;
 const BAT_FREE_AT: usize = 0x06;
 const BAT_LAST_AT: usize = 0x08;
 const BAT_MAP_AT: usize = 0x0A;
-const BAT_MAP_LEN: usize = 0x0FFC;
+const BAT_MAP_ENTRIES: usize = 0x0FFB;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CardHeader {
@@ -330,7 +336,7 @@ impl<'a> Memcard<'a> {
                 let at = index * DIR_ENTRY_LEN;
                 let entry = self.directory.get(at..at + DIR_ENTRY_LEN)?;
                 let game_code = entry.get(..GAME_CODE_LEN)?;
-                if game_code == &[0xFF; GAME_CODE_LEN][..] || game_code == &[0; GAME_CODE_LEN][..] {
+                if game_code == &[0xFF; GAME_CODE_LEN][..] {
                     return None;
                 }
                 DirectoryEntry::parse(entry).ok()
@@ -347,7 +353,8 @@ impl<'a> Memcard<'a> {
     }
 
     pub fn block_map(&self) -> Option<&'a [u8]> {
-        self.block_map.get(BAT_MAP_AT..BAT_MAP_AT + BAT_MAP_LEN)
+        self.block_map
+            .get(BAT_MAP_AT..BAT_MAP_AT + BAT_MAP_ENTRIES * 2)
     }
 
     pub fn header_checksums_ok(&self) -> bool {
