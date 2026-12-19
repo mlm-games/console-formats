@@ -383,11 +383,11 @@ impl<'a> Bfstm<'a> {
                 detail: "sample count overflows",
             })?;
         let channels = usize::from(self.info.channels);
-        let stored = byte_count.checked_add(7).ok_or(BrstmError::BadHeader {
+        let stored = byte_count.checked_add(7).ok_or(BfstmError::BadHeader {
             at: 0,
             detail: "sample count overflows",
         })? & !7;
-        let length = stored.checked_mul(channels).ok_or(BrstmError::BadHeader {
+        let length = stored.checked_mul(channels).ok_or(BfstmError::BadHeader {
             at: 0,
             detail: "channel data overflows",
         })?;
