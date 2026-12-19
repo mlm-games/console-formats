@@ -4,6 +4,10 @@ use console_formats::common::{
 use console_formats::ctr::{
     cia::Cia, csar::Csar, exefs::Exefs, ncch::Ncch, ncsd::Ncsd, romfs::RomFs, smdh::Smdh,
 };
+use console_formats::gba::{
+    rom,
+    tile::{self, Bpp},
+};
 use console_formats::n64::{
     audio::Aifc,
     rom::{RomHeader, check_code},
@@ -57,6 +61,9 @@ fn feed(data: &[u8]) {
     let _ = RomFs::parse(data);
     let _ = Smdh::parse(data);
     let _ = Csar::parse(data);
+    let _ = rom::Header::parse(data);
+    let _ = tile::decode(data, Bpp::Four, &[], 2, 2);
+    let _ = tile::decode(data, Bpp::Eight, &[], 2, 2);
     let _ = Aifc::parse(data);
     let _ = RomHeader::parse(data);
     let _ = check_code(data);

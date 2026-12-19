@@ -17,6 +17,7 @@
 
 pub mod common;
 pub mod ctr;
+pub mod gba;
 pub mod gc;
 pub mod n64;
 pub mod wii;
