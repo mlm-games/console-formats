@@ -179,26 +179,19 @@ impl<'a> Dsp<'a> {
             return None;
         }
         let byte_count = audio::dsp_samples_to_bytes(self.sample_count)?;
-        if self.channels.len() == 1 {
-            return self.data.get(..byte_count).map(|data| data.to_vec());
-        }
-        let padded = byte_count.checked_add(7)? & !7;
-        let mut out = Vec::with_capacity(byte_count);
-        let mut at = 0;
-        let mut remaining = padded;
-        while remaining > 0 {
-            let len = remaining.min(self.interleave);
-            for index in 0..self.channels.len() {
-                let block = self.data.get(at..at + len)?;
-                if index == channel {
-                    let take = (byte_count - out.len()).min(len);
-                    out.extend_from_slice(&block[..take]);
-                }
-                at += len;
-            }
-            remaining -= len;
-        }
-        Some(out)
+        let length = if self.channels.len() == 1 {
+            byte_count
+        } else {
+            (byte_count.checked_add(7)? & !7).checked_mul(self.channels.len())?
+        };
+        let split = audio::deinterleave(
+            self.data,
+            length,
+            self.interleave,
+            self.channels.len(),
+            byte_count,
+        )?;
+        split.into_iter().nth(channel)
     }
 
     /// Decodes every channel to s16 samples, trimmed to the sample count.

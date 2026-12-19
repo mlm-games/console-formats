@@ -103,23 +103,24 @@ pub fn dsp_samples_to_bytes(samples: u32) -> Option<usize> {
 /// `InterleaveExtensions.DeInterleave`. A single channel is read directly.
 pub fn deinterleave(
     data: &[u8],
+    length: usize,
     interleave: usize,
     channels: usize,
     output_size: usize,
 ) -> Option<Vec<Vec<u8>>> {
-    if channels == 0 {
+    if channels == 0 || length > data.len() || length % channels != 0 {
         return None;
     }
     if channels == 1 {
         let mut out = vec![0_u8; output_size];
-        let copy = data.len().min(output_size);
+        let copy = length.min(output_size);
         out[..copy].copy_from_slice(data.get(..copy)?);
         return Some(vec![out]);
     }
-    if interleave == 0 || data.len() % channels != 0 {
+    if interleave == 0 {
         return None;
     }
-    let input_size = data.len() / channels;
+    let input_size = length / channels;
     let in_blocks = input_size.div_ceil(interleave);
     let out_blocks = output_size.div_ceil(interleave);
     if in_blocks == 0 || out_blocks == 0 {
@@ -184,10 +185,10 @@ mod tests {
     #[test]
     fn interleaved_blocks_split_per_channel() {
         let data = [1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4];
-        let split = deinterleave(&data, 4, 2, 8).unwrap();
+        let split = deinterleave(&data, data.len(), 4, 2, 8).unwrap();
         assert_eq!(split[0], [1, 1, 1, 1, 3, 3, 3, 3]);
         assert_eq!(split[1], [2, 2, 2, 2, 4, 4, 4, 4]);
-        let split = deinterleave(&data, 4, 2, 6).unwrap();
+        let split = deinterleave(&data, data.len(), 4, 2, 6).unwrap();
         assert_eq!(split[0], [1, 1, 1, 1, 3, 3]);
         assert_eq!(split[1], [2, 2, 2, 2, 4, 4]);
         assert_eq!(
@@ -195,6 +196,10 @@ mod tests {
             vec![vec![1, 1, 1, 1, 2]]
         );
         assert!(deinterleave(&data, 0, 2, 8).is_none());
+    }
+
+    fn split_first(data: &[u8]) -> Vec<Vec<u8>> {
+        deinterleave(data, data.len(), 4, 2, 8).unwrap()
     }
 
     #[test]

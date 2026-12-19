@@ -226,8 +226,17 @@ impl<'a> Brstm<'a> {
             detail: "sample count overflows",
         })?;
         let channels = usize::from(self.info.channels);
+        let stored = byte_count.checked_add(7).ok_or(BrstmError::BadHeader {
+            at: 0,
+            detail: "sample count overflows",
+        })? & !7;
+        let length = stored.checked_mul(channels).ok_or(BrstmError::BadHeader {
+            at: 0,
+            detail: "channel data overflows",
+        })?;
         let split = audio::deinterleave(
             self.data,
+            length,
             self.info.block_size as usize,
             channels,
             byte_count,
