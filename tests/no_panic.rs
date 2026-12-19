@@ -109,10 +109,10 @@ fn parsers_never_panic_on_arbitrary_bytes() {
         }
         feed(&data);
     }
-    let magics: [&[u8; 4]; 22] = [
+    let magics: [&[u8; 4]; 23] = [
         b"Yaz0", b"Yay0", b"SARC", b"AAMP", b"bres", b"RSTM", b"FFNT", b"FLIM", b"FLYT", b"FRES",
         b"FSTM", b"Gfx2", b"IVFC", b"NCSD", b"NCCH", b"TEX0", b"EXFS", b"WUX0", b"FST\0", b"FORM",
-        b"SMDH", b"CSAR",
+        b"SMDH", b"CSAR", b"\x7FELF",
     ];
     for magic in magics {
         let mut data = magic.to_vec();
