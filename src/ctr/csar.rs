@@ -26,7 +26,6 @@ const FILE_SIZE_AT: usize = 0x0C;
 const INFO_LISTS_AT: usize = 0x08;
 const INFO_LIST_LEN: usize = 8;
 const FILE_LIST_ID: u32 = 0x2106;
-const FILE_LIST_ENTRY_LEN: usize = 8;
 const LIST_ENTRY_LEN: usize = 8;
 const AUDIO_LIST_ID: u32 = 0x2100;
 const BANK_LIST_ID: u32 = 0x2101;
@@ -565,6 +564,63 @@ mod tests {
         out
     }
 
+    fn resource_fixture() -> Vec<u8> {
+        let mut out = vec![0_u8; 0x1C0];
+        out[..4].copy_from_slice(&MAGIC);
+        out[4..6].copy_from_slice(&0xFEFF_u16.to_be_bytes());
+        out[6..8].copy_from_slice(&0x40_u16.to_be_bytes());
+        word(&mut out, 8, 0x0200_0000);
+        word(&mut out, 0x0C, 0x1C0);
+        word(&mut out, 0x10, 2);
+        word(&mut out, 0x14, INFO_ID);
+        word(&mut out, 0x18, 0x40);
+        word(&mut out, 0x1C, 0x100);
+        word(&mut out, 0x20, FILE_ID);
+        word(&mut out, 0x24, 0x140);
+        word(&mut out, 0x28, 0x80);
+        out[0x40..0x44].copy_from_slice(b"INFO");
+        word(&mut out, 0x44, 0x100);
+        word(&mut out, 0x48, AUDIO_LIST_ID);
+        word(&mut out, 0x4C, 0x48);
+        word(&mut out, 0x50, BANK_LIST_ID);
+        word(&mut out, 0x54, 0x90);
+        word(&mut out, 0x90, 1);
+        word(&mut out, 0x94, 0x2200);
+        word(&mut out, 0x98, 0x0C);
+        word(&mut out, 0x9C, 3);
+        word(&mut out, 0xA0, 0x0400_0001);
+        word(&mut out, 0xA4, 0x40);
+        word(&mut out, 0xB4, 7);
+        word(&mut out, 0xD8, 1);
+        word(&mut out, 0xDC, 0x2206);
+        word(&mut out, 0xE0, 0x0C);
+        word(&mut out, 0xE4, 2);
+        word(&mut out, 0xF4, 9);
+        word(&mut out, 0xF8, 2);
+        word(&mut out, 0xFC, 0x0500_0000);
+        word(&mut out, 0x100, 0x0500_0001);
+        out[0x140..0x144].copy_from_slice(b"FILE");
+        word(&mut out, 0x144, 0x80);
+        out
+    }
+
+    #[test]
+    fn reads_resource_lists() {
+        let bytes = resource_fixture();
+        let csar = Csar::parse(&bytes).unwrap();
+        let audio = csar.audio_entries().unwrap();
+        assert_eq!(audio.len(), 1);
+        assert_eq!(audio[0].file_index, 3);
+        assert_eq!(audio[0].player_id, 0x0400_0001);
+        assert_eq!(audio[0].volume, 0x40);
+        assert_eq!(audio[0].name_index, 7);
+        let banks = csar.bank_entries().unwrap();
+        assert_eq!(banks.len(), 1);
+        assert_eq!(banks[0].file_index, 2);
+        assert_eq!(banks[0].name_index, 9);
+        assert_eq!(banks[0].wave_archives, [0x0500_0000, 0x0500_0001]);
+    }
+
     #[test]
     fn reads_blocks_files_and_names() {
         let bytes = fixture();
@@ -597,6 +653,13 @@ mod tests {
         assert_eq!(files[0].ref_id, 0x220A);
         assert_eq!(files[0].offset, 0x104);
         assert_eq!(files[1].offset, 0x120);
+        let mut bad = fixture();
+        word(&mut bad, 0xF4 + 4, 0xFFFF);
+        let csar = Csar::parse(&bad).unwrap();
+        assert!(matches!(
+            csar.list(FILE_LIST_ID),
+            Err(CsarError::BadHeader { .. })
+        ));
         assert!(csar.list(0x9999).unwrap().is_empty());
         assert_eq!(csar.file_count().unwrap(), Some(2));
         assert_eq!(csar.file(0).unwrap(), Some(&[0xAA; 4][..]));
