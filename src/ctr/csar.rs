@@ -25,7 +25,6 @@ const VERSION_AT: usize = 0x08;
 const FILE_SIZE_AT: usize = 0x0C;
 const INFO_LISTS_AT: usize = 0x08;
 const INFO_LIST_LEN: usize = 8;
-const INFO_LIST_COUNT: usize = 8;
 const FILE_LIST_ID: u32 = 0x2106;
 const FILE_LIST_ENTRY_LEN: usize = 8;
 const FILE_ENTRY_DATA_AT: usize = 0x0C;
@@ -182,7 +181,8 @@ impl<'a> Csar<'a> {
 
     /// The RefID of an INFO list entry and its absolute offset.
     pub fn info_list(&self, ref_id: u32) -> Option<(u32, usize)> {
-        for index in 0..INFO_LIST_COUNT {
+        let count = self.info.size.saturating_sub(INFO_LISTS_AT) / INFO_LIST_LEN;
+        for index in 0..count {
             let at = self.info.offset + INFO_LISTS_AT + index * INFO_LIST_LEN;
             let id = self.word(at)?;
             let offset = self.word(at + 4)? as usize;
