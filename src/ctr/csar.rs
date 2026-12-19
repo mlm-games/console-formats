@@ -49,6 +49,10 @@ const STRG_LIST_AT: usize = 0x08;
 const STRG_STRING_LIST_ID: u32 = 0x2400;
 const STRG_ENTRY_LEN: usize = 12;
 const STRG_FILE_ID: u32 = 0x1F01;
+const STRG_SEARCH_TREE_ID: u32 = 0x2401;
+const TREE_ENTRY_LEN: usize = 0x14;
+const TREE_NAME_AT: usize = 0x0C;
+const TREE_RESOURCE_AT: usize = 0x10;
 
 #[derive(Debug)]
 pub enum CsarError {
@@ -89,6 +93,14 @@ pub struct Block {
 pub struct ListEntry {
     pub ref_id: u32,
     pub offset: usize,
+}
+
+/// One name in the STRG search tree: its index in the string list and the
+/// INFO resource id it names.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NameEntry {
+    pub name_index: u32,
+    pub resource_id: u32,
 }
 
 /// One Audio List entry.
@@ -611,6 +623,82 @@ fn u32_at(src: &[u8], at: usize, big: bool) -> Option<u32> {
     }
 }
 
+impl Csar<'_> {
+    /// The name entries of the STRG search tree, mapping string indices to
+    /// INFO resource ids. Test entries are skipped.
+    pub fn name_tree(&self) -> Result<Vec<NameEntry>, CsarError> {
+        let strg = self.strg.ok_or(CsarError::BadHeader {
+            at: 0,
+            detail: "no STRG block",
+        })?;
+        let base = strg
+            .offset
+            .checked_add(STRG_LIST_AT)
+            .ok_or(CsarError::Truncated { at: strg.offset })?;
+        let mut tree = None;
+        for index in 0..2 {
+            let at = base
+                .checked_add(index * INFO_LIST_LEN)
+                .ok_or(CsarError::Truncated { at: base })?;
+            let id = self.word(at).ok_or(CsarError::Truncated { at })?;
+            if id == STRG_SEARCH_TREE_ID {
+                let offset = self
+                    .word(at + 4)
+                    .ok_or(CsarError::Truncated { at: at + 4 })?;
+                tree = Some(
+                    base.checked_add(offset as usize)
+                        .ok_or(CsarError::Truncated { at: base })?,
+                );
+            }
+        }
+        let tree = tree.ok_or(CsarError::BadHeader {
+            at: base,
+            detail: "no filename search tree",
+        })?;
+        let count_at = tree
+            .checked_add(4)
+            .ok_or(CsarError::Truncated { at: tree })?;
+        let count = self
+            .word(count_at)
+            .ok_or(CsarError::Truncated { at: count_at })? as usize;
+        let end = strg
+            .offset
+            .checked_add(strg.size)
+            .ok_or(CsarError::Truncated { at: strg.offset })?;
+        let mut out = Vec::new();
+        for index in 0..count {
+            let at = tree
+                .checked_add(8)
+                .and_then(|at| at.checked_add(index.checked_mul(TREE_ENTRY_LEN)?))
+                .ok_or(CsarError::Truncated { at: tree })?;
+            if at
+                .checked_add(TREE_ENTRY_LEN)
+                .is_none_or(|entry_end| entry_end > end)
+            {
+                return Err(CsarError::BadHeader {
+                    at,
+                    detail: "tree entry outside STRG",
+                });
+            }
+            let kind = u16_at(self.src, at, self.big_endian).ok_or(CsarError::Truncated { at })?;
+            if kind != 1 {
+                continue;
+            }
+            out.push(NameEntry {
+                name_index: self.word(at + TREE_NAME_AT).ok_or(CsarError::Truncated {
+                    at: at + TREE_NAME_AT,
+                })?,
+                resource_id: self
+                    .word(at + TREE_RESOURCE_AT)
+                    .ok_or(CsarError::Truncated {
+                        at: at + TREE_RESOURCE_AT,
+                    })?,
+            });
+        }
+        Ok(out)
+    }
+}
+
 fn check_entry(entry: ListEntry, ref_id: u32) -> Result<(), CsarError> {
     if entry.ref_id != ref_id {
         return Err(CsarError::BadHeader {
@@ -693,13 +781,13 @@ mod tests {
     }
 
     fn resource_fixture() -> Vec<u8> {
-        let mut out = vec![0_u8; 0x240];
+        let mut out = vec![0_u8; 0x2C0];
         out[..4].copy_from_slice(&MAGIC);
         out[4..6].copy_from_slice(&0xFEFF_u16.to_be_bytes());
         out[6..8].copy_from_slice(&0x40_u16.to_be_bytes());
         word(&mut out, 8, 0x0200_0000);
-        word(&mut out, 0x0C, 0x240);
-        word(&mut out, 0x10, 2);
+        word(&mut out, 0x0C, 0x2C0);
+        word(&mut out, 0x10, 3);
         word(&mut out, 0x14, INFO_ID);
         word(&mut out, 0x18, 0x40);
         word(&mut out, 0x1C, 0x180);
@@ -757,6 +845,28 @@ mod tests {
         word(&mut out, 0x178, 13);
         out[0x1C0..0x1C4].copy_from_slice(b"FILE");
         word(&mut out, 0x1C4, 0x80);
+        word(&mut out, 0x2C, STRG_ID);
+        word(&mut out, 0x30, 0x240);
+        word(&mut out, 0x34, 0x80);
+        out[0x240..0x244].copy_from_slice(b"STRG");
+        word(&mut out, 0x244, 0x80);
+        word(&mut out, 0x248, STRG_STRING_LIST_ID);
+        word(&mut out, 0x24C, 0x10);
+        word(&mut out, 0x250, STRG_SEARCH_TREE_ID);
+        word(&mut out, 0x254, 0x40);
+        word(&mut out, 0x258, 1);
+        word(&mut out, 0x25C, STRG_FILE_ID);
+        word(&mut out, 0x260, 0x0C);
+        word(&mut out, 0x264, 4);
+        out[0x264..0x268].copy_from_slice(b"BGM\0");
+        word(&mut out, 0x288, 0);
+        word(&mut out, 0x28C, 2);
+        word(&mut out, 0x294, 1);
+        word(&mut out, 0x298, 2);
+        word(&mut out, 0x2A4, 1);
+        word(&mut out, 0x2A8, 0xFFFF);
+        word(&mut out, 0x2AC, 0xFFFF);
+        word(&mut out, 0x2B4, 0x0100_0001);
         out
     }
 
@@ -793,6 +903,14 @@ mod tests {
                 name_index: 12
             }]
         );
+        assert_eq!(
+            csar.name_tree().unwrap(),
+            [NameEntry {
+                name_index: 0,
+                resource_id: 0x0100_0001
+            }]
+        );
+        assert_eq!(csar.names().unwrap(), ["BGM"]);
         assert_eq!(
             csar.set_entries().unwrap(),
             [SetEntry {
