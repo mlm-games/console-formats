@@ -275,7 +275,10 @@ impl<'a> Csar<'a> {
         let count = self.word(list).ok_or(CsarError::Truncated { at: list })? as usize;
         let mut names = Vec::with_capacity(count.min(strg.size / STRG_ENTRY_LEN));
         for index in 0..count {
-            let entry = list + 4 + index * STRG_ENTRY_LEN;
+            let entry = list
+                .checked_add(4)
+                .and_then(|at| at.checked_add(index.checked_mul(STRG_ENTRY_LEN)?))
+                .ok_or(CsarError::Truncated { at: list })?;
             let file_id = self.word(entry).ok_or(CsarError::Truncated { at: entry })?;
             if file_id != STRG_FILE_ID {
                 continue;
@@ -287,6 +290,17 @@ impl<'a> Csar<'a> {
                         as usize,
                 )
                 .ok_or(CsarError::Truncated { at: entry })?;
+            if name_at
+                >= strg
+                    .offset
+                    .checked_add(strg.size)
+                    .ok_or(CsarError::Truncated { at: strg.offset })?
+            {
+                return Err(CsarError::BadHeader {
+                    at: name_at,
+                    detail: "name outside the STRG block",
+                });
+            }
             let name = bytes::c_str_at(self.src, name_at).ok_or(CsarError::BadHeader {
                 at: name_at,
                 detail: "unterminated name",
