@@ -265,9 +265,10 @@ impl<'a> Csar<'a> {
                 detail: "no filename string list",
             });
         }
-        let offset = self
-            .word(base + 4)
-            .ok_or(CsarError::Truncated { at: base + 4 })? as usize;
+        let next = base
+            .checked_add(4)
+            .ok_or(CsarError::Truncated { at: base })?;
+        let offset = self.word(next).ok_or(CsarError::Truncated { at: next })? as usize;
         let list = base
             .checked_add(offset)
             .ok_or(CsarError::Truncated { at: base })?;
