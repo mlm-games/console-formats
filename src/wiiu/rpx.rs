@@ -95,6 +95,51 @@ impl<'a> Section<'a> {
     }
 }
 
+/// One symbol an export section names.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Export<'a> {
+    pub address: u32,
+    pub name: &'a str,
+}
+
+/// An import section's entry count and the library it imports from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Import<'a> {
+    pub count: u32,
+    pub library: &'a str,
+}
+
+impl<'a> Section<'a> {
+    /// The symbols named by an export section.
+    pub fn exports(&self) -> Option<Vec<Export<'a>>> {
+        if self.section_type != SHT_RPL_EXPORTS {
+            return None;
+        }
+        let count = bytes::be32_at(self.data, 0)? as usize;
+        let mut out = Vec::new();
+        for index in 0..count {
+            let at = index.checked_mul(8)?.checked_add(8)?;
+            let address = bytes::be32_at(self.data, at)?;
+            let name_at = bytes::be32_at(self.data, at + 4)? as usize;
+            let name = bytes::c_str_at(self.data, name_at)?;
+            let name = std::str::from_utf8(name).ok()?;
+            out.push(Export { address, name });
+        }
+        Some(out)
+    }
+
+    /// An import section's entry count and library name.
+    pub fn import(&self) -> Option<Import<'a>> {
+        if self.section_type != SHT_RPL_IMPORTS {
+            return None;
+        }
+        let count = bytes::be32_at(self.data, 0)?;
+        let library = bytes::c_str_at(self.data, 8)?;
+        let library = std::str::from_utf8(library).ok()?;
+        Some(Import { count, library })
+    }
+}
+
 #[derive(Debug)]
 pub struct Rpx<'a> {
     pub file_type: u16,
@@ -238,8 +283,8 @@ mod tests {
     const NAMES_AT: usize = 0xC0;
 
     fn fixture() -> Vec<u8> {
-        let names: &[u8] = b"\0.shstrtab\0.text\0";
-        let mut out = vec![0_u8; 0x100];
+        let names: &[u8] = b"\0.shstrtab\0.text\0.fexports\0.fimport_coreinit\0";
+        let mut out = vec![0_u8; 0x1A0];
         out[..4].copy_from_slice(&ELF_MAGIC);
         out[4] = ELF_CLASS_32;
         out[5] = ELF_DATA_MSB;
@@ -251,7 +296,7 @@ mod tests {
             .copy_from_slice(&(TABLE_AT as u32).to_be_bytes());
         out[SECTION_ENTRY_SIZE_AT..SECTION_ENTRY_SIZE_AT + 2]
             .copy_from_slice(&(SECTION_HEADER_LEN as u16).to_be_bytes());
-        out[SECTION_COUNT_AT..SECTION_COUNT_AT + 2].copy_from_slice(&3_u16.to_be_bytes());
+        out[SECTION_COUNT_AT..SECTION_COUNT_AT + 2].copy_from_slice(&5_u16.to_be_bytes());
         out[SECTION_NAMES_AT..SECTION_NAMES_AT + 2].copy_from_slice(&1_u16.to_be_bytes());
         out[NAMES_AT..NAMES_AT + names.len()].copy_from_slice(names);
 
@@ -268,9 +313,27 @@ mod tests {
         out[text + 4..text + 8].copy_from_slice(&1_u32.to_be_bytes());
         out[text + 8..text + 12].copy_from_slice(&6_u32.to_be_bytes());
         out[text + 0xC..text + 0x10].copy_from_slice(&0x0200_0000_u32.to_be_bytes());
-        out[text + 0x10..text + 0x14].copy_from_slice(&0xD0_u32.to_be_bytes());
+        out[text + 0x10..text + 0x14].copy_from_slice(&0x140_u32.to_be_bytes());
         out[text + 0x14..text + 0x18].copy_from_slice(&4_u32.to_be_bytes());
-        out[0xD0..0xD4].copy_from_slice(&[0xAA; 4]);
+        out[0x140..0x144].copy_from_slice(&[0xAA; 4]);
+
+        let exports = TABLE_AT + SECTION_HEADER_LEN * 3;
+        out[exports..exports + 4].copy_from_slice(&17_u32.to_be_bytes());
+        out[exports + 4..exports + 8].copy_from_slice(&SHT_RPL_EXPORTS.to_be_bytes());
+        out[exports + 0x10..exports + 0x14].copy_from_slice(&0x150_u32.to_be_bytes());
+        out[exports + 0x14..exports + 0x18].copy_from_slice(&0x1D_u32.to_be_bytes());
+        out[0x150..0x154].copy_from_slice(&1_u32.to_be_bytes());
+        out[0x158..0x15C].copy_from_slice(&0x0200_0010_u32.to_be_bytes());
+        out[0x15C..0x160].copy_from_slice(&0x18_u32.to_be_bytes());
+        out[0x168..0x16D].copy_from_slice(b"main\0");
+
+        let imports = TABLE_AT + SECTION_HEADER_LEN * 4;
+        out[imports..imports + 4].copy_from_slice(&27_u32.to_be_bytes());
+        out[imports + 4..imports + 8].copy_from_slice(&SHT_RPL_IMPORTS.to_be_bytes());
+        out[imports + 0x10..imports + 0x14].copy_from_slice(&0x180_u32.to_be_bytes());
+        out[imports + 0x14..imports + 0x18].copy_from_slice(&0x11_u32.to_be_bytes());
+        out[0x180..0x184].copy_from_slice(&1_u32.to_be_bytes());
+        out[0x188..0x191].copy_from_slice(b"coreinit\0");
         out
     }
 
@@ -281,7 +344,7 @@ mod tests {
         assert_eq!(rpx.file_type, ET_RPL);
         assert_eq!(rpx.machine, EM_PPC);
         assert_eq!(rpx.entry, 0x0200_0000);
-        assert_eq!(rpx.sections().len(), 3);
+        assert_eq!(rpx.sections().len(), 5);
         let text = rpx.section(".text").unwrap();
         assert_eq!(text.address, 0x0200_0000);
         assert_eq!(text.flags, 6);
@@ -290,6 +353,25 @@ mod tests {
         assert!(text.compressed().is_none());
         assert_eq!(rpx.section(".shstrtab").unwrap().section_type, 3);
         assert!(rpx.section(".missing").is_none());
+        assert_eq!(
+            rpx.section_by_type(SHT_RPL_EXPORTS)
+                .unwrap()
+                .exports()
+                .unwrap(),
+            [Export {
+                address: 0x0200_0010,
+                name: "main"
+            }]
+        );
+        assert_eq!(
+            rpx.section(".fimport_coreinit").unwrap().import().unwrap(),
+            Import {
+                count: 1,
+                library: "coreinit"
+            }
+        );
+        assert!(rpx.section(".text").unwrap().exports().is_none());
+        assert!(rpx.section(".text").unwrap().import().is_none());
     }
 
     #[test]
