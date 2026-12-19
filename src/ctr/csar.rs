@@ -206,7 +206,9 @@ impl<'a> Csar<'a> {
         if index >= count {
             return None;
         }
-        let entry_at = list + 4 + index * FILE_LIST_ENTRY_LEN;
+        let entry_at = list
+            .checked_add(4)?
+            .checked_add(index.checked_mul(FILE_LIST_ENTRY_LEN)?)?;
         if self.word(entry_at)? != 0x220A {
             return None;
         }
