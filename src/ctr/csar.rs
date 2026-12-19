@@ -28,6 +28,8 @@ const INFO_LIST_LEN: usize = 8;
 const FILE_LIST_ID: u32 = 0x2106;
 const FILE_LIST_ENTRY_LEN: usize = 8;
 const LIST_ENTRY_LEN: usize = 8;
+const AUDIO_LIST_ID: u32 = 0x2100;
+const BANK_LIST_ID: u32 = 0x2101;
 const FILE_ENTRY_DATA_AT: usize = 0x0C;
 const DATA_OFFSET_AT: usize = 0x10;
 const DATA_SIZE_AT: usize = 0x14;
@@ -78,6 +80,23 @@ pub struct Block {
 pub struct ListEntry {
     pub ref_id: u32,
     pub offset: usize,
+}
+
+/// One Audio List entry.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AudioEntry {
+    pub file_index: u32,
+    pub player_id: u32,
+    pub volume: u32,
+    pub name_index: u32,
+}
+
+/// One Bank List entry and the wave archives it references.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BankEntry {
+    pub file_index: u32,
+    pub name_index: u32,
+    pub wave_archives: Vec<u32>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -209,22 +228,99 @@ impl<'a> Csar<'a> {
         let Some((_, list)) = self.info_list(ref_id) else {
             return Ok(Vec::new());
         };
+        let end = self
+            .info
+            .offset
+            .checked_add(self.info.size)
+            .ok_or(CsarError::Truncated {
+                at: self.info.offset,
+            })?;
+        if list >= end {
+            return Err(CsarError::BadHeader {
+                at: list,
+                detail: "list outside INFO",
+            });
+        }
         let count = self.word(list).ok_or(CsarError::Truncated { at: list })? as usize;
-        let mut out = Vec::with_capacity(count.min(self.src.len() / LIST_ENTRY_LEN));
+        let mut out = Vec::with_capacity(count.min(self.info.size / LIST_ENTRY_LEN));
         for index in 0..count {
             let at = list
                 .checked_add(4)
                 .and_then(|at| at.checked_add(index.checked_mul(LIST_ENTRY_LEN)?))
                 .ok_or(CsarError::Truncated { at: list })?;
+            if at
+                .checked_add(LIST_ENTRY_LEN)
+                .is_none_or(|entry_end| entry_end > end)
+            {
+                return Err(CsarError::BadHeader {
+                    at,
+                    detail: "list entry outside INFO",
+                });
+            }
+            let offset = list
+                .checked_add(
+                    self.word(at + 4)
+                        .ok_or(CsarError::Truncated { at: at + 4 })? as usize,
+                )
+                .ok_or(CsarError::Truncated { at: at + 4 })?;
+            if offset > end {
+                return Err(CsarError::BadHeader {
+                    at,
+                    detail: "entry offset outside INFO",
+                });
+            }
             out.push(ListEntry {
                 ref_id: self.word(at).ok_or(CsarError::Truncated { at })?,
-                offset: list
-                    .checked_add(
-                        self.word(at + 4)
-                            .ok_or(CsarError::Truncated { at: at + 4 })?
-                            as usize,
-                    )
+                offset,
+            });
+        }
+        Ok(out)
+    }
+
+    /// The Audio List entries: the file each sound uses, its player, volume
+    /// and name index.
+    pub fn audio_entries(&self) -> Result<Vec<AudioEntry>, CsarError> {
+        let mut out = Vec::new();
+        for entry in self.list(AUDIO_LIST_ID)? {
+            let at = entry.offset;
+            out.push(AudioEntry {
+                file_index: self.word(at).ok_or(CsarError::Truncated { at })?,
+                player_id: self
+                    .word(at + 4)
                     .ok_or(CsarError::Truncated { at: at + 4 })?,
+                volume: self
+                    .word(at + 8)
+                    .ok_or(CsarError::Truncated { at: at + 8 })?,
+                name_index: self
+                    .word(at + 0x18)
+                    .ok_or(CsarError::Truncated { at: at + 0x18 })?,
+            });
+        }
+        Ok(out)
+    }
+
+    /// The Bank List entries: the file each bank uses, its name index and the
+    /// wave archives it references.
+    pub fn bank_entries(&self) -> Result<Vec<BankEntry>, CsarError> {
+        let mut out = Vec::new();
+        for entry in self.list(BANK_LIST_ID)? {
+            let at = entry.offset;
+            let ext = at.checked_add(0x14).ok_or(CsarError::Truncated { at })?;
+            let count = self.word(ext).ok_or(CsarError::Truncated { at: ext })? as usize;
+            let mut wave_archives = Vec::with_capacity(count.min(self.src.len() / 4));
+            for index in 0..count {
+                let field = ext
+                    .checked_add(4)
+                    .and_then(|field| field.checked_add(index.checked_mul(4)?))
+                    .ok_or(CsarError::Truncated { at: ext })?;
+                wave_archives.push(self.word(field).ok_or(CsarError::Truncated { at: field })?);
+            }
+            out.push(BankEntry {
+                file_index: self.word(at).ok_or(CsarError::Truncated { at })?,
+                name_index: self
+                    .word(at + 0x10)
+                    .ok_or(CsarError::Truncated { at: at + 0x10 })?,
+                wave_archives,
             });
         }
         Ok(out)
@@ -242,32 +338,17 @@ impl<'a> Csar<'a> {
 
     /// Where a file entry points, by index in the File List.
     pub fn file_location(&self, index: usize) -> Result<Option<FileLocation<'a>>, CsarError> {
-        let Some((_, list)) = self.info_list(FILE_LIST_ID) else {
+        let entries = self.list(FILE_LIST_ID)?;
+        let Some(list_entry) = entries.get(index) else {
             return Ok(None);
         };
-        let count = self.word(list).ok_or(CsarError::Truncated { at: list })? as usize;
-        if index >= count {
-            return Ok(None);
-        }
-        let entry_at = list
-            .checked_add(4)
-            .and_then(|at| at.checked_add(index.checked_mul(FILE_LIST_ENTRY_LEN)?))
-            .ok_or(CsarError::Truncated { at: list })?;
-        let entry_ref = self
-            .word(entry_at)
-            .ok_or(CsarError::Truncated { at: entry_at })?;
-        if entry_ref != 0x220A {
+        if list_entry.ref_id != 0x220A {
             return Err(CsarError::BadHeader {
-                at: entry_at,
+                at: list_entry.offset,
                 detail: "not a file entry",
             });
         }
-        let entry = list
-            .checked_add(
-                self.word(entry_at + 4)
-                    .ok_or(CsarError::Truncated { at: entry_at + 4 })? as usize,
-            )
-            .ok_or(CsarError::Truncated { at: entry_at })?;
+        let entry = list_entry.offset;
         if self.word(entry).ok_or(CsarError::Truncated { at: entry })? == EXT_EXTERNAL_ID {
             let name_at = entry
                 .checked_add(FILE_ENTRY_DATA_AT)
