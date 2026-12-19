@@ -863,7 +863,7 @@ mod tests {
         word(&mut out, 0x28C, 2);
         word(&mut out, 0x294, 1);
         word(&mut out, 0x298, 2);
-        word(&mut out, 0x2A4, 1);
+        out[0x2A4..0x2A6].copy_from_slice(&1_u16.to_be_bytes());
         word(&mut out, 0x2A8, 0xFFFF);
         word(&mut out, 0x2AC, 0xFFFF);
         word(&mut out, 0x2B4, 0x0100_0001);
