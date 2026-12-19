@@ -655,9 +655,9 @@ mod tests {
         assert_eq!(files[1].offset, 0x120);
         let mut bad = fixture();
         word(&mut bad, 0xF4 + 4, 0xFFFF);
-        let csar = Csar::parse(&bad).unwrap();
+        let patched = Csar::parse(&bad).unwrap();
         assert!(matches!(
-            csar.list(FILE_LIST_ID),
+            patched.list(FILE_LIST_ID),
             Err(CsarError::BadHeader { .. })
         ));
         assert!(csar.list(0x9999).unwrap().is_empty());
