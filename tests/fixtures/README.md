@@ -58,3 +58,7 @@ one implementation.
   synthetic frames.
 - Yay0: `orthrus-ncompress` documents the stream layout; the tests build
   synthetic streams.
+- GC memory cards and banners: YAGCD chapters 12 (memory card structure),
+  14.1 (BNR) and 17 (tiled image formats) are the layout references,
+  cross-checked against Dolphin's `GCMemcard` and mcrecover's gcbanner. No
+  card images or banners are vendored; the tests build synthetic ones.
