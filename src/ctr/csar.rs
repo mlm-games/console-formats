@@ -238,7 +238,11 @@ impl<'a> Csar<'a> {
                     .offset
                     .checked_add(8)?
                     .checked_add(offset as usize)?;
-                self.src.get(at..at.checked_add(size as usize)?)
+                let end = at.checked_add(size as usize)?;
+                if end > self.file.offset.checked_add(self.file.size)? {
+                    return None;
+                }
+                self.src.get(at..end)
             }
             FileLocation::External(_) => None,
         }
