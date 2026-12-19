@@ -1,0 +1,445 @@
+//! The 3DS CSAR sound archive (.bcsar): the block table, the file list and the
+//! filename strings.
+//!
+//! Layout from GBATEK (3DS Files - Sound Archive (CSAR Format)): a `CSAR`
+//! header with the byte order, header size, version, total size, block count
+//! and 12-byte block entries (RefID, offset, size) for `STRG` (0x2000), `INFO`
+//! (0x2001) and `FILE` (0x2002). INFO+8 holds 8-byte entries (RefID, offset
+//! from INFO+8) for the resource lists; the File List (RefID 0x2106) is a count
+//! and 8-byte entries (RefID 0x220A, offset from the list) whose 0x18-byte
+//! records point into FILE+8 or name an external stream. STRG+8 points at the
+//! filename string list (RefID 0x2400), a count and 12-byte entries
+//! (RefID 0x1F01, offset from the list, size).
+
+use crate::common::bytes;
+
+const MAGIC: [u8; 4] = *b"CSAR";
+const STRG_ID: u32 = 0x2000;
+const INFO_ID: u32 = 0x2001;
+const FILE_ID: u32 = 0x2002;
+const BLOCK_COUNT_AT: usize = 0x10;
+const BLOCK_TABLE_AT: usize = 0x14;
+const BLOCK_ENTRY_LEN: usize = 12;
+const HEADER_SIZE_AT: usize = 0x06;
+const VERSION_AT: usize = 0x08;
+const FILE_SIZE_AT: usize = 0x0C;
+const INFO_LISTS_AT: usize = 0x08;
+const INFO_LIST_LEN: usize = 8;
+const INFO_LIST_COUNT: usize = 8;
+const FILE_LIST_ID: u32 = 0x2106;
+const FILE_LIST_ENTRY_LEN: usize = 8;
+const FILE_ENTRY_DATA_AT: usize = 0x0C;
+const DATA_OFFSET_AT: usize = 0x10;
+const DATA_SIZE_AT: usize = 0x14;
+const EXT_INTERNAL_ID: u32 = 0x1F00;
+const EXT_GROUP_ID: u32 = 0x0000;
+const EXT_EXTERNAL_ID: u32 = 0x220D;
+const STRG_LIST_AT: usize = 0x08;
+const STRG_STRING_LIST_ID: u32 = 0x2400;
+const STRG_ENTRY_LEN: usize = 12;
+const STRG_FILE_ID: u32 = 0x1F01;
+
+#[derive(Debug)]
+pub enum CsarError {
+    Truncated { at: usize },
+    BadMagic { at: usize, actual: [u8; 4] },
+    BadByteOrder { actual: u16 },
+    BadHeader { at: usize, detail: &'static str },
+    BadName { at: usize },
+}
+
+impl std::fmt::Display for CsarError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Truncated { at } => write!(f, "the CSAR file ends at {at:#x}"),
+            Self::BadMagic { at, actual } => write!(
+                f,
+                "not a CSAR file at {at:#x}: found {:?}",
+                String::from_utf8_lossy(actual)
+            ),
+            Self::BadByteOrder { actual } => write!(f, "unknown byte order mark {actual:04X}"),
+            Self::BadHeader { at, detail } => write!(f, "bad CSAR header at {at:#x}: {detail}"),
+            Self::BadName { at } => write!(f, "the CSAR name at {at:#x} is not UTF-8"),
+        }
+    }
+}
+
+impl std::error::Error for CsarError {}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Block {
+    pub offset: usize,
+    pub size: usize,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FileLocation<'a> {
+    /// Inside the FILE block, at an offset from FILE+8.
+    Internal { offset: u32, size: u32 },
+    /// An external stream file, named by the entry.
+    External(&'a str),
+}
+
+pub struct Csar<'a> {
+    pub big_endian: bool,
+    pub version: u32,
+    pub strg: Option<Block>,
+    pub info: Block,
+    pub file: Block,
+    src: &'a [u8],
+}
+
+impl<'a> Csar<'a> {
+    pub fn parse(src: &'a [u8]) -> Result<Self, CsarError> {
+        let magic = src.get(..4).ok_or(CsarError::Truncated { at: 0 })?;
+        if magic != &MAGIC[..] {
+            return Err(CsarError::BadMagic {
+                at: 0,
+                actual: [magic[0], magic[1], magic[2], magic[3]],
+            });
+        }
+        let order = bytes::be16_at(src, 4).ok_or(CsarError::Truncated { at: 4 })?;
+        let big_endian = match order {
+            0xFEFF => true,
+            0xFFFE => false,
+            actual => return Err(CsarError::BadByteOrder { actual }),
+        };
+        let header_size = usize::from(
+            u16_at(src, HEADER_SIZE_AT, big_endian)
+                .ok_or(CsarError::Truncated { at: HEADER_SIZE_AT })?,
+        );
+        let version =
+            u32_at(src, VERSION_AT, big_endian).ok_or(CsarError::Truncated { at: VERSION_AT })?;
+        let file_size = u32_at(src, FILE_SIZE_AT, big_endian)
+            .ok_or(CsarError::Truncated { at: FILE_SIZE_AT })? as usize;
+        if file_size > src.len() {
+            return Err(CsarError::BadHeader {
+                at: FILE_SIZE_AT,
+                detail: "file size past the end",
+            });
+        }
+        let block_count = u32_at(src, BLOCK_COUNT_AT, big_endian)
+            .ok_or(CsarError::Truncated { at: BLOCK_COUNT_AT })? as usize;
+        let table_len = block_count
+            .checked_mul(BLOCK_ENTRY_LEN)
+            .ok_or(CsarError::BadHeader {
+                at: BLOCK_COUNT_AT,
+                detail: "block table overflows",
+            })?;
+        BLOCK_TABLE_AT
+            .checked_add(table_len)
+            .filter(|&end| end <= header_size && end <= src.len())
+            .ok_or(CsarError::BadHeader {
+                at: BLOCK_COUNT_AT,
+                detail: "block table past the header",
+            })?;
+        let mut strg = None;
+        let mut info = None;
+        let mut file = None;
+        for index in 0..block_count {
+            let at = BLOCK_TABLE_AT + index * BLOCK_ENTRY_LEN;
+            let id = u32_at(src, at, big_endian).ok_or(CsarError::Truncated { at })?;
+            let offset = u32_at(src, at + 4, big_endian)
+                .ok_or(CsarError::Truncated { at: at + 4 })? as usize;
+            let size = u32_at(src, at + 8, big_endian).ok_or(CsarError::Truncated { at: at + 8 })?
+                as usize;
+            offset
+                .checked_add(size)
+                .filter(|&end| end <= file_size)
+                .ok_or(CsarError::BadHeader {
+                    at,
+                    detail: "block past the end",
+                })?;
+            let block = Block { offset, size };
+            match id {
+                STRG_ID => strg = Some(block),
+                INFO_ID => info = Some(block),
+                FILE_ID => file = Some(block),
+                _ => {}
+            }
+        }
+        let info = info.ok_or(CsarError::BadHeader {
+            at: BLOCK_TABLE_AT,
+            detail: "no INFO block",
+        })?;
+        let file = file.ok_or(CsarError::BadHeader {
+            at: BLOCK_TABLE_AT,
+            detail: "no FILE block",
+        })?;
+        Ok(Self {
+            big_endian,
+            version,
+            strg,
+            info,
+            file,
+            src,
+        })
+    }
+
+    fn word(&self, at: usize) -> Option<u32> {
+        u32_at(self.src, at, self.big_endian)
+    }
+
+    /// The RefID of an INFO list entry and its absolute offset.
+    pub fn info_list(&self, ref_id: u32) -> Option<(u32, usize)> {
+        for index in 0..INFO_LIST_COUNT {
+            let at = self.info.offset + INFO_LISTS_AT + index * INFO_LIST_LEN;
+            let id = self.word(at)?;
+            let offset = self.word(at + 4)? as usize;
+            if id == ref_id {
+                return Some((id, (self.info.offset + INFO_LISTS_AT).checked_add(offset)?));
+            }
+        }
+        None
+    }
+
+    /// The number of files in the File List.
+    pub fn file_count(&self) -> Option<u32> {
+        let (_, list) = self.info_list(FILE_LIST_ID)?;
+        self.word(list)
+    }
+
+    /// Where a file entry points, by index in the File List.
+    pub fn file_location(&self, index: usize) -> Option<FileLocation<'a>> {
+        let (_, list) = self.info_list(FILE_LIST_ID)?;
+        let count = self.word(list)? as usize;
+        if index >= count {
+            return None;
+        }
+        let entry_at = list + 4 + index * FILE_LIST_ENTRY_LEN;
+        if self.word(entry_at)? != 0x220A {
+            return None;
+        }
+        let entry = list.checked_add(self.word(entry_at + 4)? as usize)?;
+        if self.word(entry)? == EXT_EXTERNAL_ID {
+            let name_at = entry.checked_add(FILE_ENTRY_DATA_AT)?;
+            let name = bytes::c_str_at(self.src, name_at)?;
+            let name = std::str::from_utf8(name).ok()?;
+            return Some(FileLocation::External(name));
+        }
+        let ref_id = self.word(entry + FILE_ENTRY_DATA_AT)?;
+        if ref_id != EXT_INTERNAL_ID && ref_id != EXT_GROUP_ID {
+            return None;
+        }
+        Some(FileLocation::Internal {
+            offset: self.word(entry + DATA_OFFSET_AT)?,
+            size: self.word(entry + DATA_SIZE_AT)?,
+        })
+    }
+
+    /// The bytes of an internal file entry.
+    pub fn file(&self, index: usize) -> Option<&'a [u8]> {
+        match self.file_location(index)? {
+            FileLocation::Internal { offset, size } => {
+                let at = self
+                    .file
+                    .offset
+                    .checked_add(8)?
+                    .checked_add(offset as usize)?;
+                self.src.get(at..at.checked_add(size as usize)?)
+            }
+            FileLocation::External(_) => None,
+        }
+    }
+
+    /// The filename strings in the STRG block.
+    pub fn names(&self) -> Result<Vec<&'a str>, CsarError> {
+        let strg = self.strg.ok_or(CsarError::BadHeader {
+            at: 0,
+            detail: "no STRG block",
+        })?;
+        let base = strg
+            .offset
+            .checked_add(STRG_LIST_AT)
+            .ok_or(CsarError::Truncated { at: strg.offset })?;
+        let id = self.word(base).ok_or(CsarError::Truncated { at: base })?;
+        if id != STRG_STRING_LIST_ID {
+            return Err(CsarError::BadHeader {
+                at: base,
+                detail: "no filename string list",
+            });
+        }
+        let offset = self
+            .word(base + 4)
+            .ok_or(CsarError::Truncated { at: base + 4 })? as usize;
+        let list = base
+            .checked_add(offset)
+            .ok_or(CsarError::Truncated { at: base })?;
+        let count = self.word(list).ok_or(CsarError::Truncated { at: list })? as usize;
+        let mut names = Vec::with_capacity(count.min(strg.size / STRG_ENTRY_LEN));
+        for index in 0..count {
+            let entry = list + 4 + index * STRG_ENTRY_LEN;
+            let file_id = self.word(entry).ok_or(CsarError::Truncated { at: entry })?;
+            if file_id != STRG_FILE_ID {
+                continue;
+            }
+            let name_at = list
+                .checked_add(
+                    self.word(entry + 4)
+                        .ok_or(CsarError::Truncated { at: entry + 4 })?
+                        as usize,
+                )
+                .ok_or(CsarError::Truncated { at: entry })?;
+            let name = bytes::c_str_at(self.src, name_at).ok_or(CsarError::BadHeader {
+                at: name_at,
+                detail: "unterminated name",
+            })?;
+            names.push(std::str::from_utf8(name).map_err(|_| CsarError::BadName { at: name_at })?);
+        }
+        Ok(names)
+    }
+}
+
+fn u16_at(src: &[u8], at: usize, big: bool) -> Option<u16> {
+    if big {
+        bytes::be16_at(src, at)
+    } else {
+        bytes::le16_at(src, at)
+    }
+}
+
+fn u32_at(src: &[u8], at: usize, big: bool) -> Option<u32> {
+    if big {
+        bytes::be32_at(src, at)
+    } else {
+        bytes::le32_at(src, at)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn word(out: &mut [u8], at: usize, value: u32) {
+        out[at..at + 4].copy_from_slice(&value.to_be_bytes());
+    }
+
+    fn fixture() -> Vec<u8> {
+        let mut out = vec![0_u8; 0x200];
+        out[..4].copy_from_slice(&MAGIC);
+        out[4..6].copy_from_slice(&0xFEFF_u16.to_be_bytes());
+        out[6..8].copy_from_slice(&0x40_u16.to_be_bytes());
+        word(&mut out, 8, 0x0200_0000);
+        word(&mut out, 0x0C, 0x200);
+        word(&mut out, 0x10, 3);
+        word(&mut out, 0x14, STRG_ID);
+        word(&mut out, 0x18, 0x40);
+        word(&mut out, 0x1C, 0x60);
+        word(&mut out, 0x20, INFO_ID);
+        word(&mut out, 0x24, 0xA0);
+        word(&mut out, 0x28, 0x80);
+        word(&mut out, 0x2C, FILE_ID);
+        word(&mut out, 0x30, 0x120);
+        word(&mut out, 0x34, 0xE0);
+
+        let strg = 0x40;
+        out[strg..strg + 4].copy_from_slice(b"STRG");
+        word(&mut out, strg + 4, 0x60);
+        word(&mut out, strg + 8, STRG_STRING_LIST_ID);
+        word(&mut out, strg + 0xC, 0);
+        let strings = strg + 8;
+        word(&mut out, strings, 2);
+        word(&mut out, strings + 4, STRG_FILE_ID);
+        word(&mut out, strings + 8, 0x1C);
+        word(&mut out, strings + 0xC, 7);
+        word(&mut out, strings + 0x10, STRG_FILE_ID);
+        word(&mut out, strings + 0x14, 0x23);
+        word(&mut out, strings + 0x18, 5);
+        out[strings + 0x1C..strings + 0x23].copy_from_slice(b"BGM_01\0");
+        out[strings + 0x23..strings + 0x29].copy_from_slice(b"SE_01\0");
+
+        let info = 0xA0;
+        out[info..info + 4].copy_from_slice(b"INFO");
+        word(&mut out, info + 4, 0x80);
+        word(&mut out, info + 8, FILE_LIST_ID);
+        word(&mut out, info + 0xC, 0);
+        let list = info + 8;
+        word(&mut out, list, 2);
+        word(&mut out, list + 4, 0x220A);
+        word(&mut out, list + 8, 0x14);
+        word(&mut out, list + 0xC, 0x220A);
+        word(&mut out, list + 0x10, 0x28);
+        let first = list + 0x14;
+        word(&mut out, first, 0x220C);
+        word(&mut out, first + 4, 0x0C);
+        word(&mut out, first + FILE_ENTRY_DATA_AT, EXT_INTERNAL_ID);
+        word(&mut out, first + DATA_OFFSET_AT, 0x18);
+        word(&mut out, first + DATA_SIZE_AT, 4);
+        let second = list + 0x28;
+        word(&mut out, second, 0x220D);
+        word(&mut out, second + 4, 0x0C);
+        out[second + 0x0C..second + 0x15].copy_from_slice(b"stream/a\0");
+
+        let file = 0x120;
+        out[file..file + 4].copy_from_slice(b"FILE");
+        word(&mut out, file + 4, 0xE0);
+        out[file + 8 + 0x18..file + 8 + 0x1C].copy_from_slice(&[0xAA; 4]);
+        out
+    }
+
+    #[test]
+    fn reads_blocks_files_and_names() {
+        let bytes = fixture();
+        let csar = Csar::parse(&bytes).unwrap();
+        assert!(csar.big_endian);
+        assert_eq!(csar.version, 0x0200_0000);
+        assert_eq!(
+            csar.strg,
+            Some(Block {
+                offset: 0x40,
+                size: 0x60
+            })
+        );
+        assert_eq!(
+            csar.info,
+            Block {
+                offset: 0xA0,
+                size: 0x80
+            }
+        );
+        assert_eq!(
+            csar.file,
+            Block {
+                offset: 0x120,
+                size: 0xE0
+            }
+        );
+        assert_eq!(csar.file_count(), Some(2));
+        assert_eq!(csar.file(0), Some(&[0xAA; 4][..]));
+        assert_eq!(
+            csar.file_location(0),
+            Some(FileLocation::Internal {
+                offset: 0x18,
+                size: 4
+            })
+        );
+        assert_eq!(
+            csar.file_location(1),
+            Some(FileLocation::External("stream/a"))
+        );
+        assert_eq!(csar.file(1), None);
+        assert_eq!(csar.file(2), None);
+        assert_eq!(csar.names().unwrap(), ["BGM_01", "SE_01"]);
+    }
+
+    #[test]
+    fn malformed_archives_are_errors() {
+        assert!(matches!(Csar::parse(&[]), Err(CsarError::Truncated { .. })));
+        assert!(matches!(
+            Csar::parse(b"NOPE"),
+            Err(CsarError::BadMagic { .. })
+        ));
+        let mut bytes = fixture();
+        bytes[4..6].copy_from_slice(&0_u16.to_be_bytes());
+        assert!(matches!(
+            Csar::parse(&bytes),
+            Err(CsarError::BadByteOrder { .. })
+        ));
+        let mut bytes = fixture();
+        word(&mut bytes, 0x14 + 4, 0xFFFF_FFFF);
+        assert!(matches!(
+            Csar::parse(&bytes),
+            Err(CsarError::BadHeader { .. })
+        ));
+    }
+}
