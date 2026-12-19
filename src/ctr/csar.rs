@@ -394,7 +394,7 @@ mod tests {
             csar.info,
             Block {
                 offset: 0xA0,
-                size: 0x80
+                size: 0x100
             }
         );
         assert_eq!(
