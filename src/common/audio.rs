@@ -192,10 +192,10 @@ mod tests {
         assert_eq!(split[0], [1, 1, 1, 1, 3, 3]);
         assert_eq!(split[1], [2, 2, 2, 2, 4, 4]);
         assert_eq!(
-            deinterleave(&data, 0, 1, 5).unwrap(),
+            deinterleave(&data, 5, 0, 1, 5).unwrap(),
             vec![vec![1, 1, 1, 1, 2]]
         );
-        assert!(deinterleave(&data, 0, 2, 8).is_none());
+        assert!(deinterleave(&data, data.len(), 0, 2, 8).is_none());
     }
 
     fn split_first(data: &[u8]) -> Vec<Vec<u8>> {
