@@ -29,6 +29,10 @@ const FILE_LIST_ID: u32 = 0x2106;
 const LIST_ENTRY_LEN: usize = 8;
 const AUDIO_LIST_ID: u32 = 0x2100;
 const BANK_LIST_ID: u32 = 0x2101;
+const PLAYER_LIST_ID: u32 = 0x2102;
+const WAVE_ARCHIVE_LIST_ID: u32 = 0x2103;
+const SET_LIST_ID: u32 = 0x2104;
+const GROUP_LIST_ID: u32 = 0x2105;
 const FILE_ENTRY_DATA_AT: usize = 0x0C;
 const DATA_OFFSET_AT: usize = 0x10;
 const DATA_SIZE_AT: usize = 0x14;
@@ -87,6 +91,34 @@ pub struct AudioEntry {
     pub file_index: u32,
     pub player_id: u32,
     pub volume: u32,
+    pub name_index: u32,
+}
+
+/// One Wave Archive List entry.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WaveArchiveEntry {
+    pub file_index: u32,
+}
+
+/// One Group List entry.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GroupEntry {
+    pub file_index: u32,
+    pub name_index: u32,
+}
+
+/// One Player List entry.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlayerEntry {
+    pub index: u32,
+    pub name_index: u32,
+}
+
+/// One Set List entry: the range of sound resource IDs and its name.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SetEntry {
+    pub first_sound: u32,
+    pub last_sound: u32,
     pub name_index: u32,
 }
 
@@ -320,6 +352,67 @@ impl<'a> Csar<'a> {
                     .word(at + 0x10)
                     .ok_or(CsarError::Truncated { at: at + 0x10 })?,
                 wave_archives,
+            });
+        }
+        Ok(out)
+    }
+
+    /// The Wave Archive List entries.
+    pub fn wave_archive_entries(&self) -> Result<Vec<WaveArchiveEntry>, CsarError> {
+        let mut out = Vec::new();
+        for entry in self.list(WAVE_ARCHIVE_LIST_ID)? {
+            out.push(WaveArchiveEntry {
+                file_index: self
+                    .word(entry.offset)
+                    .ok_or(CsarError::Truncated { at: entry.offset })?,
+            });
+        }
+        Ok(out)
+    }
+
+    /// The Group List entries.
+    pub fn group_entries(&self) -> Result<Vec<GroupEntry>, CsarError> {
+        let mut out = Vec::new();
+        for entry in self.list(GROUP_LIST_ID)? {
+            let at = entry.offset;
+            out.push(GroupEntry {
+                file_index: self.word(at).ok_or(CsarError::Truncated { at })?,
+                name_index: self
+                    .word(at + 8)
+                    .ok_or(CsarError::Truncated { at: at + 8 })?,
+            });
+        }
+        Ok(out)
+    }
+
+    /// The Player List entries.
+    pub fn player_entries(&self) -> Result<Vec<PlayerEntry>, CsarError> {
+        let mut out = Vec::new();
+        for entry in self.list(PLAYER_LIST_ID)? {
+            let at = entry.offset;
+            out.push(PlayerEntry {
+                index: self.word(at).ok_or(CsarError::Truncated { at })?,
+                name_index: self
+                    .word(at + 8)
+                    .ok_or(CsarError::Truncated { at: at + 8 })?,
+            });
+        }
+        Ok(out)
+    }
+
+    /// The Set List entries.
+    pub fn set_entries(&self) -> Result<Vec<SetEntry>, CsarError> {
+        let mut out = Vec::new();
+        for entry in self.list(SET_LIST_ID)? {
+            let at = entry.offset;
+            out.push(SetEntry {
+                first_sound: self.word(at).ok_or(CsarError::Truncated { at })?,
+                last_sound: self
+                    .word(at + 4)
+                    .ok_or(CsarError::Truncated { at: at + 4 })?,
+                name_index: self
+                    .word(at + 0x1C)
+                    .ok_or(CsarError::Truncated { at: at + 0x1C })?,
             });
         }
         Ok(out)
@@ -565,18 +658,18 @@ mod tests {
     }
 
     fn resource_fixture() -> Vec<u8> {
-        let mut out = vec![0_u8; 0x1C0];
+        let mut out = vec![0_u8; 0x240];
         out[..4].copy_from_slice(&MAGIC);
         out[4..6].copy_from_slice(&0xFEFF_u16.to_be_bytes());
         out[6..8].copy_from_slice(&0x40_u16.to_be_bytes());
         word(&mut out, 8, 0x0200_0000);
-        word(&mut out, 0x0C, 0x1C0);
+        word(&mut out, 0x0C, 0x240);
         word(&mut out, 0x10, 2);
         word(&mut out, 0x14, INFO_ID);
         word(&mut out, 0x18, 0x40);
-        word(&mut out, 0x1C, 0x100);
+        word(&mut out, 0x1C, 0x180);
         word(&mut out, 0x20, FILE_ID);
-        word(&mut out, 0x24, 0x140);
+        word(&mut out, 0x24, 0x1C0);
         word(&mut out, 0x28, 0x80);
         out[0x40..0x44].copy_from_slice(b"INFO");
         word(&mut out, 0x44, 0x100);
@@ -599,8 +692,36 @@ mod tests {
         word(&mut out, 0xF8, 2);
         word(&mut out, 0xFC, 0x0500_0000);
         word(&mut out, 0x100, 0x0500_0001);
-        out[0x140..0x144].copy_from_slice(b"FILE");
-        word(&mut out, 0x144, 0x80);
+        word(&mut out, 0x58, WAVE_ARCHIVE_LIST_ID);
+        word(&mut out, 0x5C, 0xC8);
+        word(&mut out, 0x60, GROUP_LIST_ID);
+        word(&mut out, 0x64, 0xD8);
+        word(&mut out, 0x68, PLAYER_LIST_ID);
+        word(&mut out, 0x6C, 0xF0);
+        word(&mut out, 0x70, SET_LIST_ID);
+        word(&mut out, 0x74, 0x108);
+        word(&mut out, 0x110, 1);
+        word(&mut out, 0x114, 0x2207);
+        word(&mut out, 0x118, 0x0C);
+        word(&mut out, 0x11C, 4);
+        word(&mut out, 0x120, 1);
+        word(&mut out, 0x124, 0x2208);
+        word(&mut out, 0x128, 0x0C);
+        word(&mut out, 0x12C, 5);
+        word(&mut out, 0x134, 11);
+        word(&mut out, 0x138, 1);
+        word(&mut out, 0x13C, 0x2209);
+        word(&mut out, 0x140, 0x0C);
+        word(&mut out, 0x144, 6);
+        word(&mut out, 0x14C, 12);
+        word(&mut out, 0x150, 1);
+        word(&mut out, 0x154, 0x2204);
+        word(&mut out, 0x158, 0x0C);
+        word(&mut out, 0x15C, 0x0100_0001);
+        word(&mut out, 0x160, 0x0100_0009);
+        word(&mut out, 0x178, 13);
+        out[0x1C0..0x1C4].copy_from_slice(b"FILE");
+        word(&mut out, 0x1C4, 0x80);
         out
     }
 
@@ -619,6 +740,32 @@ mod tests {
         assert_eq!(banks[0].file_index, 2);
         assert_eq!(banks[0].name_index, 9);
         assert_eq!(banks[0].wave_archives, [0x0500_0000, 0x0500_0001]);
+        assert_eq!(
+            csar.wave_archive_entries().unwrap(),
+            [WaveArchiveEntry { file_index: 4 }]
+        );
+        assert_eq!(
+            csar.group_entries().unwrap(),
+            [GroupEntry {
+                file_index: 5,
+                name_index: 11
+            }]
+        );
+        assert_eq!(
+            csar.player_entries().unwrap(),
+            [PlayerEntry {
+                index: 6,
+                name_index: 12
+            }]
+        );
+        assert_eq!(
+            csar.set_entries().unwrap(),
+            [SetEntry {
+                first_sound: 0x0100_0001,
+                last_sound: 0x0100_0009,
+                name_index: 13
+            }]
+        );
     }
 
     #[test]
