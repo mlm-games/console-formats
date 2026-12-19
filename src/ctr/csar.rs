@@ -33,6 +33,12 @@ const PLAYER_LIST_ID: u32 = 0x2102;
 const WAVE_ARCHIVE_LIST_ID: u32 = 0x2103;
 const SET_LIST_ID: u32 = 0x2104;
 const GROUP_LIST_ID: u32 = 0x2105;
+const ENTRY_AUDIO: u32 = 0x2200;
+const ENTRY_BANK: u32 = 0x2206;
+const ENTRY_PLAYER: u32 = 0x2209;
+const ENTRY_WAVE_ARCHIVE: u32 = 0x2207;
+const ENTRY_SET: u32 = 0x2204;
+const ENTRY_GROUP: u32 = 0x2208;
 const FILE_ENTRY_DATA_AT: usize = 0x0C;
 const DATA_OFFSET_AT: usize = 0x10;
 const DATA_SIZE_AT: usize = 0x14;
@@ -313,6 +319,7 @@ impl<'a> Csar<'a> {
     pub fn audio_entries(&self) -> Result<Vec<AudioEntry>, CsarError> {
         let mut out = Vec::new();
         for entry in self.list(AUDIO_LIST_ID)? {
+            check_entry(entry, ENTRY_AUDIO)?;
             let at = entry.offset;
             out.push(AudioEntry {
                 file_index: self.word(at).ok_or(CsarError::Truncated { at })?,
@@ -335,6 +342,7 @@ impl<'a> Csar<'a> {
     pub fn bank_entries(&self) -> Result<Vec<BankEntry>, CsarError> {
         let mut out = Vec::new();
         for entry in self.list(BANK_LIST_ID)? {
+            check_entry(entry, ENTRY_BANK)?;
             let at = entry.offset;
             let ext = at.checked_add(0x14).ok_or(CsarError::Truncated { at })?;
             let count = self.word(ext).ok_or(CsarError::Truncated { at: ext })? as usize;
@@ -361,6 +369,7 @@ impl<'a> Csar<'a> {
     pub fn wave_archive_entries(&self) -> Result<Vec<WaveArchiveEntry>, CsarError> {
         let mut out = Vec::new();
         for entry in self.list(WAVE_ARCHIVE_LIST_ID)? {
+            check_entry(entry, ENTRY_WAVE_ARCHIVE)?;
             out.push(WaveArchiveEntry {
                 file_index: self
                     .word(entry.offset)
@@ -374,6 +383,7 @@ impl<'a> Csar<'a> {
     pub fn group_entries(&self) -> Result<Vec<GroupEntry>, CsarError> {
         let mut out = Vec::new();
         for entry in self.list(GROUP_LIST_ID)? {
+            check_entry(entry, ENTRY_GROUP)?;
             let at = entry.offset;
             out.push(GroupEntry {
                 file_index: self.word(at).ok_or(CsarError::Truncated { at })?,
@@ -389,6 +399,7 @@ impl<'a> Csar<'a> {
     pub fn player_entries(&self) -> Result<Vec<PlayerEntry>, CsarError> {
         let mut out = Vec::new();
         for entry in self.list(PLAYER_LIST_ID)? {
+            check_entry(entry, ENTRY_PLAYER)?;
             let at = entry.offset;
             out.push(PlayerEntry {
                 index: self.word(at).ok_or(CsarError::Truncated { at })?,
@@ -404,6 +415,7 @@ impl<'a> Csar<'a> {
     pub fn set_entries(&self) -> Result<Vec<SetEntry>, CsarError> {
         let mut out = Vec::new();
         for entry in self.list(SET_LIST_ID)? {
+            check_entry(entry, ENTRY_SET)?;
             let at = entry.offset;
             out.push(SetEntry {
                 first_sound: self.word(at).ok_or(CsarError::Truncated { at })?,
@@ -423,6 +435,19 @@ impl<'a> Csar<'a> {
         let Some((_, list)) = self.info_list(FILE_LIST_ID) else {
             return Ok(None);
         };
+        let end = self
+            .info
+            .offset
+            .checked_add(self.info.size)
+            .ok_or(CsarError::Truncated {
+                at: self.info.offset,
+            })?;
+        if list.checked_add(4).is_none_or(|at| at > end) {
+            return Err(CsarError::BadHeader {
+                at: list,
+                detail: "list outside INFO",
+            });
+        }
         self.word(list)
             .map(Some)
             .ok_or(CsarError::Truncated { at: list })
@@ -584,6 +609,16 @@ fn u32_at(src: &[u8], at: usize, big: bool) -> Option<u32> {
     } else {
         bytes::le32_at(src, at)
     }
+}
+
+fn check_entry(entry: ListEntry, ref_id: u32) -> Result<(), CsarError> {
+    if entry.ref_id != ref_id {
+        return Err(CsarError::BadHeader {
+            at: entry.offset,
+            detail: "unexpected list entry",
+        });
+    }
+    Ok(())
 }
 
 #[cfg(test)]
