@@ -190,9 +190,28 @@ pub struct FstEntry<'a> {
 }
 
 impl FstEntry<'_> {
-    /// Files have type 0; directories and other entries have a nonzero type.
+    /// The type is the low bit of the type byte; 0 is a file and 1 a
+    /// directory.
     pub fn is_file(&self) -> bool {
-        self.kind == 0
+        self.kind & 0x01 == 0
+    }
+
+    pub fn is_directory(&self) -> bool {
+        self.kind & 0x01 == 1
+    }
+
+    pub fn is_link(&self) -> bool {
+        self.kind & 0x80 != 0
+    }
+
+    /// For a directory, the parent's entry index.
+    pub fn parent(&self) -> Option<u32> {
+        self.is_directory().then_some(self.offset)
+    }
+
+    /// For a directory, the index one past its last child.
+    pub fn end_index(&self) -> Option<u32> {
+        self.is_directory().then_some(self.size)
     }
 }
 
@@ -302,6 +321,57 @@ impl<'a> Fst<'a> {
         self.entries.iter().find(|entry| entry.name == name)
     }
 
+    /// A path for every entry, built from the directory ranges: the root is
+    /// empty and a directory owns the entries up to its end index.
+    pub fn paths(&self) -> Result<Vec<String>, WudError> {
+        let root = self.entries.first().ok_or(WudError::BadHeader {
+            at: 0,
+            detail: "empty file table",
+        })?;
+        if !root.is_directory() || root.offset != 0 || root.size as usize > self.entries.len() {
+            return Err(WudError::BadHeader {
+                at: 0,
+                detail: "bad root entry",
+            });
+        }
+        let mut paths = vec![String::new(); self.entries.len()];
+        let mut stack: Vec<(usize, usize)> = vec![(0, self.entries.len())];
+        for (index, entry) in self.entries.iter().enumerate() {
+            while stack.last().map(|&(_, end)| index >= end).unwrap_or(false) {
+                if stack.len() == 1 {
+                    return Err(WudError::BadHeader {
+                        at: 0,
+                        detail: "directory range does not cover the entry",
+                    });
+                }
+                stack.pop();
+            }
+            let parent = *stack.last().ok_or(WudError::BadHeader {
+                at: 0,
+                detail: "entry outside every directory",
+            })?;
+            let path = if index == 0 {
+                String::new()
+            } else if parent.0 == 0 {
+                entry.name.to_string()
+            } else {
+                format!("{}/{}", paths[parent.0], entry.name)
+            };
+            if entry.is_directory() {
+                let end = entry.size as usize;
+                if entry.offset as usize != parent.0 || end < index || end > parent.1 {
+                    return Err(WudError::BadHeader {
+                        at: 0,
+                        detail: "bad directory range",
+                    });
+                }
+                stack.push((index, end));
+            }
+            paths[index] = path;
+        }
+        Ok(paths)
+    }
+
     /// The offset of a file's data from the start of its partition: two
     /// sectors past the file table, then the entry offset in file offset factor
     /// units.
@@ -335,25 +405,30 @@ mod tests {
         out
     }
 
+    const ENTRIES_AT: usize = FST_HEADER_LEN + FST_SECONDARY_HEADER_LEN;
+
     fn fst_sector() -> Vec<u8> {
         let mut out = vec![0_u8; SECTOR_SIZE as usize];
         be32(&mut out, 0, FST_MAGIC);
         be32(&mut out, 4, 0x20);
         be32(&mut out, 8, 1);
-        let entries_at = FST_HEADER_LEN + FST_SECONDARY_HEADER_LEN;
-        be32(&mut out, entries_at, 0x0100_0000);
-        be32(&mut out, entries_at + FST_SIZE_AT, 3);
-        let file = entries_at + FST_ENTRY_LEN;
+        be32(&mut out, ENTRIES_AT, 0x0100_0000);
+        be32(&mut out, ENTRIES_AT + FST_SIZE_AT, 4);
+        let file = ENTRIES_AT + FST_ENTRY_LEN;
         be32(&mut out, file, 1);
         be32(&mut out, file + FST_OFFSET_AT, 4);
         be32(&mut out, file + FST_SIZE_AT, 0x1234);
         out[file + FST_FLAGS_AT..file + FST_FLAGS_AT + 2].copy_from_slice(&3_u16.to_be_bytes());
         out[file + FST_CLUSTER_AT..file + FST_CLUSTER_AT + 2].copy_from_slice(&2_u16.to_be_bytes());
-        let dir = entries_at + 2 * FST_ENTRY_LEN;
-        be32(&mut out, dir, 0x0200_0000 | 10);
-        let names_at = entries_at + 3 * FST_ENTRY_LEN;
+        let dir = ENTRIES_AT + 2 * FST_ENTRY_LEN;
+        be32(&mut out, dir, 0x0100_0000 | 10);
+        be32(&mut out, dir + FST_SIZE_AT, 4);
+        let nested = ENTRIES_AT + 3 * FST_ENTRY_LEN;
+        be32(&mut out, nested, 14);
+        let names_at = ENTRIES_AT + 4 * FST_ENTRY_LEN;
         out[names_at + 1..names_at + 9].copy_from_slice(b"file.bin");
         out[names_at + 10..names_at + 13].copy_from_slice(b"dir");
+        out[names_at + 14..names_at + 24].copy_from_slice(b"nested.bin");
         out
     }
 
@@ -393,7 +468,7 @@ mod tests {
         assert_eq!(fst.file_offset_factor, 0x20);
         assert_eq!(fst.secondary_headers, 1);
         let entries = fst.entries();
-        assert_eq!(entries.len(), 3);
+        assert_eq!(entries.len(), 4);
         assert_eq!(fst.root().unwrap().name, "");
         assert_eq!(entries[1].name, "file.bin");
         assert!(entries[1].is_file());
@@ -403,6 +478,14 @@ mod tests {
         assert_eq!(entries[1].storage_cluster, 2);
         assert_eq!(entries[2].name, "dir");
         assert!(!entries[2].is_file());
+        assert!(entries[2].is_directory());
+        assert_eq!(entries[2].parent(), Some(0));
+        assert_eq!(entries[2].end_index(), Some(4));
+        let paths = fst.paths().unwrap();
+        assert_eq!(paths[0], "");
+        assert_eq!(paths[1], "file.bin");
+        assert_eq!(paths[2], "dir");
+        assert_eq!(paths[3], "dir/nested.bin");
         assert_eq!(fst.file_offset(&entries[1]), Some(0x10080));
         assert_eq!(fst.file_offset(&entries[2]), None);
         assert_eq!(fst.find("file.bin").map(|entry| entry.size), Some(0x1234));
@@ -447,6 +530,14 @@ mod tests {
             Fst::parse(&sector),
             Err(WudError::BadHeader { .. })
         ));
+        let mut sector = fst_sector();
+        be32(
+            &mut sector,
+            ENTRIES_AT + 2 * FST_ENTRY_LEN + FST_OFFSET_AT,
+            5,
+        );
+        let fst = Fst::parse(&sector).unwrap();
+        assert!(matches!(fst.paths(), Err(WudError::BadHeader { .. })));
         let mut sector = fst_sector();
         be32(&mut sector, 8, 0xFFFF_FFFF);
         assert!(matches!(
