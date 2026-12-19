@@ -35,6 +35,22 @@ pub struct Image {
     pub alpha_enabled: bool,
 }
 
+impl crate::Texture for Image {
+    type Error = std::convert::Infallible;
+
+    fn width(&self) -> usize {
+        self.width
+    }
+
+    fn height(&self) -> usize {
+        self.height
+    }
+
+    fn decode_rgba(&self) -> Result<Vec<u8>, Self::Error> {
+        Ok(self.pixels.clone())
+    }
+}
+
 pub fn tex_fmt(code: u8) -> TexFmt {
     match code {
         0x0 => TexFmt::I4,

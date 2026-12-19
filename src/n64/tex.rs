@@ -40,6 +40,22 @@ pub struct Image {
     pub pixels: Vec<u8>,
 }
 
+impl crate::Texture for Image {
+    type Error = std::convert::Infallible;
+
+    fn width(&self) -> usize {
+        self.width
+    }
+
+    fn height(&self) -> usize {
+        self.height
+    }
+
+    fn decode_rgba(&self) -> Result<Vec<u8>, Self::Error> {
+        Ok(self.pixels.clone())
+    }
+}
+
 fn expand(value: u32, bits: u32) -> u8 {
     match bits {
         1 => (value * 255) as u8,

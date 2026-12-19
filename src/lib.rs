@@ -16,6 +16,18 @@
 //!
 //! Parsers have no rendering or game types.
 
+/// An image with dimensions that decodes to RGBA8.
+pub trait Texture {
+    /// Why a decode can fail.
+    type Error;
+
+    fn width(&self) -> usize;
+
+    fn height(&self) -> usize;
+
+    fn decode_rgba(&self) -> Result<Vec<u8>, Self::Error>;
+}
+
 pub mod common;
 pub mod ctr;
 pub mod gba;

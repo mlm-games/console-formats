@@ -122,6 +122,22 @@ impl<'a> Texture<'a> {
     }
 }
 
+impl crate::Texture for Texture<'_> {
+    type Error = TplError;
+
+    fn width(&self) -> usize {
+        usize::from(self.width)
+    }
+
+    fn height(&self) -> usize {
+        usize::from(self.height)
+    }
+
+    fn decode_rgba(&self) -> Result<Vec<u8>, Self::Error> {
+        Texture::decode_rgba(self)
+    }
+}
+
 impl<'a> Tpl<'a> {
     pub fn parse(src: &'a [u8]) -> Result<Self, TplError> {
         let magic = bytes::be32_at(src, 0).ok_or(TplError::Truncated { at: 0 })?;

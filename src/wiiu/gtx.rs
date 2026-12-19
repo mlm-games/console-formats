@@ -52,6 +52,22 @@ pub struct Gtx<'a> {
     pub mipmaps: &'a [u8],
 }
 
+impl crate::Texture for Gtx<'_> {
+    type Error = super::gx2::Gx2Error;
+
+    fn width(&self) -> usize {
+        self.texture.width as usize
+    }
+
+    fn height(&self) -> usize {
+        self.texture.height as usize
+    }
+
+    fn decode_rgba(&self) -> Result<Vec<u8>, Self::Error> {
+        Gtx::decode_rgba(self)
+    }
+}
+
 impl<'a> Gtx<'a> {
     /// The image and mipmaps in linear order (`wiiu_swizzle`).
     pub fn deswizzle(&self) -> Result<Vec<u8>, super::gx2::Gx2Error> {
