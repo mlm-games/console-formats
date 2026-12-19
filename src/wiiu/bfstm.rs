@@ -536,7 +536,7 @@ mod tests {
         let bfstm = Bfstm::parse(&bytes).unwrap();
         let pcm = bfstm.decode().unwrap();
         assert_eq!(pcm.len(), 1);
-        assert_eq!(pcm[0], [0, 1, 0, 2]);
+        assert_eq!(pcm[0], [0, 1, 0, 2, 0, 3, 0, 4, 0, 5, 0, 6, 0, 7]);
         let bytes = fixture(1);
         let bfstm = Bfstm::parse(&bytes).unwrap();
         assert!(matches!(

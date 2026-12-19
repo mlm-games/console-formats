@@ -30,11 +30,14 @@ one implementation.
   has moved, so the MIT notice cannot be reproduced faithfully. Its layout was
   checked by hand against our parser (root at 0x10, group at 0x18, group-relative
   names and data, folders `3DModels(NW4R)`, `Textures(NW4R)`, `AnmChr(NW4R)`).
-- BRSTM: the `brstm` crate (MIT, lepelog) ships no test data.
+- BRSTM: the `brstm` crate (MIT, lepelog) ships no test data. VGAudio's
+  NintendoWare readers are the reference for the channel deinterleave and the
+  DSP-ADPCM decode.
 - BFFNT, BFLYT, BFLIM: `bannerbomb-parser` covers BRLYT, BRFNT and TPL but ships
   no sample files. No Wii U layout or font samples were found.
 - BFRES, BFSTM, GTX: the GX2 surfaces above are the only distributable data
-  found; BFRES and BFSTM samples are copyrighted.
+  found; BFRES and BFSTM samples are copyrighted. VGAudio's NintendoWare
+  readers are the reference for the BFSTM channel deinterleave and decode.
 - WFS: `wfslib` tests each module (B-trees, allocators, layouts) by building
   structures in memory rather than shipping disk images.
 - 3DS NCSD, NCCH, ExeFS, RomFS, CIA: `ctrtool` and `3dstool` have no fixture
