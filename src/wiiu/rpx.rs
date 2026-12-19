@@ -377,10 +377,11 @@ mod tests {
     #[test]
     fn compressed_sections_expose_their_payload() {
         let mut bytes = fixture();
-        bytes[0xD0..0xD4].copy_from_slice(&7_u32.to_be_bytes());
-        bytes[0xD4..0xD6].copy_from_slice(&[0x78, 0x9C]);
+        bytes[0x140..0x144].copy_from_slice(&7_u32.to_be_bytes());
+        bytes[0x146..0x148].copy_from_slice(&[0x78, 0x9C]);
         let text = TABLE_AT + SECTION_HEADER_LEN * 2;
         bytes[text + 8..text + 12].copy_from_slice(&SHF_COMPRESSED.to_be_bytes());
+        bytes[text + 0x14..text + 0x18].copy_from_slice(&8_u32.to_be_bytes());
         let rpx = Rpx::parse(&bytes).unwrap();
         let section = rpx.section(".text").unwrap();
         assert!(section.is_compressed());
