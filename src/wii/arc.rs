@@ -64,6 +64,22 @@ pub struct U8<'a> {
     nodes: Vec<Node>,
 }
 
+impl<'a> crate::Archive<'a> for U8<'a> {
+    type Error = U8Error;
+
+    fn read(&self, path: &str) -> Result<&'a [u8], Self::Error> {
+        U8::read(self, path)
+    }
+
+    fn len(&self) -> usize {
+        U8::len(self)
+    }
+
+    fn is_empty(&self) -> bool {
+        U8::is_empty(self)
+    }
+}
+
 impl<'a> U8<'a> {
     pub fn parse(src: &'a [u8]) -> Result<Self, U8Error> {
         let magic = bytes::be32_at(src, 0).ok_or(U8Error::Truncated { at: 0 })?;

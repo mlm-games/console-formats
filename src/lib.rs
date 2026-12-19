@@ -16,6 +16,19 @@
 //!
 //! Parsers have no rendering or game types.
 
+/// An archive of named entries.
+pub trait Archive<'a> {
+    /// Why a read can fail.
+    type Error;
+
+    /// The bytes stored at a path.
+    fn read(&self, path: &str) -> Result<&'a [u8], Self::Error>;
+
+    fn len(&self) -> usize;
+
+    fn is_empty(&self) -> bool;
+}
+
 /// An image with dimensions that decodes to RGBA8.
 pub trait Texture {
     /// Why a decode can fail.

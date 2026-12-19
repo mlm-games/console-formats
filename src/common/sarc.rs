@@ -75,6 +75,22 @@ pub struct Sarc<'a> {
     entries: Vec<RawEntry>,
 }
 
+impl<'a> crate::Archive<'a> for Sarc<'a> {
+    type Error = SarcError;
+
+    fn read(&self, path: &str) -> Result<&'a [u8], Self::Error> {
+        Sarc::read(self, path)
+    }
+
+    fn len(&self) -> usize {
+        Sarc::len(self)
+    }
+
+    fn is_empty(&self) -> bool {
+        Sarc::is_empty(self)
+    }
+}
+
 pub fn name_hash(name: &[u8], key: u32) -> u32 {
     name.iter().fold(0_u32, |hash, &byte| {
         hash.wrapping_mul(key).wrapping_add(u32::from(byte))
