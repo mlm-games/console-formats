@@ -5,7 +5,8 @@
 //! sound archives), [`gc`]
 //! is GameCube
 //! (disc/FST, RARC/Yaz0 archives, J3D animation chunks, J2D panes, DZS stage
-//! tables, THP movies, BTI/GX textures, and the Dolphin FIFO `.dff` container),
+//! tables, THP movies, BTI/GX textures, the Dolphin FIFO `.dff` container and
+//! memory card saves),
 //! [`n64`] is Nintendo 64 (ROM header and byte orders, RDP texture formats,
 //! VADPCM audio),
 //! [`wii`] is Wii,

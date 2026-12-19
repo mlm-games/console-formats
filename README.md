@@ -15,7 +15,7 @@ out-of-bounds read.
   Yaz0/RARC/REL archives (`archive`), J3D animation chunks and vertex-format
   tables (`j3d`), J2D pane layouts (`j2d`), DZS stage tables (`dzs`), THP
   movies (`movie`), BTI and GX textures (`bti`, `texture`), and the Dolphin
-  FIFO `.dff` container (`dff`).
+  FIFO `.dff` container (`dff`), and memory card saves (`memcard`).
 - `n64/` — Nintendo 64: VADPCM audio in AIFC containers (`audio`), the ROM
   header and its three dump byte orders (`rom`), and the RDP texture formats
   expanded to RGBA8 (`tex`).
