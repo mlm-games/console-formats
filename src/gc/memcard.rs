@@ -514,6 +514,7 @@ mod tests {
 
     fn card_fixture() -> Vec<u8> {
         let mut out = vec![0_u8; CARD_BLOCK * FILESYSTEM_BLOCKS];
+        out[DIRECTORY_AT..DIRECTORY_AT + CARD_BLOCK].fill(0xFF);
         out[FORMAT_TIME_AT..FORMAT_TIME_AT + 8].copy_from_slice(&0x1234_u64.to_be_bytes());
         out[CARD_ID_AT..CARD_ID_AT + 4].copy_from_slice(&0xABCD_u32.to_be_bytes());
         out[CARD_SIZE_AT..CARD_SIZE_AT + 2].copy_from_slice(&0x40_u16.to_be_bytes());
@@ -523,6 +524,7 @@ mod tests {
         out[HEADER_CHECKSUM_AT + 2..HEADER_CHECKSUM_AT + 4].copy_from_slice(&inv.to_be_bytes());
 
         out[DIRECTORY_AT..DIRECTORY_AT + 4].copy_from_slice(b"GTST");
+        out[DIRECTORY_AT + 0x1FFA..DIRECTORY_AT + 0x1FFC].copy_from_slice(&5_u16.to_be_bytes());
         let (sum, inv) = checksums(&out[DIRECTORY_AT..DIRECTORY_AT + DIR_CHECKSUM_AT]).unwrap();
         out[DIRECTORY_AT + DIR_CHECKSUM_AT..DIRECTORY_AT + DIR_CHECKSUM_AT + 2]
             .copy_from_slice(&sum.to_be_bytes());
@@ -531,6 +533,7 @@ mod tests {
 
         out[BAT_AT + BAT_FREE_AT..BAT_AT + BAT_FREE_AT + 2]
             .copy_from_slice(&0x7F_u16.to_be_bytes());
+        out[BAT_AT + 4..BAT_AT + 6].copy_from_slice(&1_u16.to_be_bytes());
         let (sum, inv) = checksums(&out[BAT_AT + 4..BAT_AT + CARD_BLOCK]).unwrap();
         out[BAT_AT..BAT_AT + 2].copy_from_slice(&sum.to_be_bytes());
         out[BAT_AT + 2..BAT_AT + 4].copy_from_slice(&inv.to_be_bytes());
@@ -550,7 +553,11 @@ mod tests {
         assert!(card.block_map_checksums_ok());
         assert_eq!(card.free_blocks(), Some(0x7F));
         assert_eq!(card.last_allocated_block(), Some(0));
-        assert_eq!(card.block_map().unwrap().len(), BAT_MAP_LEN);
+        assert_eq!(card.block_map().unwrap().len(), 0xFFB * 2);
+        assert_eq!(
+            checksums(&bytes[BAT_AT + 4..BAT_AT + CARD_BLOCK]),
+            Some((1, 0xFFFE))
+        );
         let entries = card.entries();
         assert_eq!(entries.len(), 1);
         assert_eq!(entries[0].game_code, b"GTST");
