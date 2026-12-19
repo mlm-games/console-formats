@@ -123,7 +123,7 @@ mod tests {
     #[test]
     fn rgb5a3_tiles_decode() {
         let mut data = [0_u8; 32];
-        data[0..2].copy_from_slice(&0x7C00_u16.to_be_bytes());
+        data[0..2].copy_from_slice(&0xFC00_u16.to_be_bytes());
         data[2..4].copy_from_slice(&0x83E0_u16.to_be_bytes());
         let rgba = decode(Format::Rgb5a3, 4, 4, &data, &[]).unwrap();
         assert_eq!(pixel(&rgba, 4, 0, 0), [255, 0, 0, 255]);

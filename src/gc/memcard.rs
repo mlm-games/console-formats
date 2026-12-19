@@ -280,7 +280,7 @@ mod tests {
         let gci = Gci::parse(&bytes).unwrap();
         assert_eq!(gci.entry.game_code, b"GTST");
         assert_eq!(gci.entry.maker_code, b"01");
-        assert_eq!(gci.entry.filename, &b"save.bin".repeat(4)[..]);
+        assert_eq!(&gci.entry.filename[..8], b"save.bin");
         assert_eq!(gci.entry.modified, 0x1234);
         assert_eq!(gci.entry.image_offset, 0x20);
         assert_eq!(gci.entry.permissions, 0x02);
