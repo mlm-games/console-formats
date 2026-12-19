@@ -27,6 +27,7 @@ const INFO_LISTS_AT: usize = 0x08;
 const INFO_LIST_LEN: usize = 8;
 const FILE_LIST_ID: u32 = 0x2106;
 const FILE_LIST_ENTRY_LEN: usize = 8;
+const LIST_ENTRY_LEN: usize = 8;
 const FILE_ENTRY_DATA_AT: usize = 0x0C;
 const DATA_OFFSET_AT: usize = 0x10;
 const DATA_SIZE_AT: usize = 0x14;
@@ -69,6 +70,14 @@ impl std::error::Error for CsarError {}
 pub struct Block {
     pub offset: usize,
     pub size: usize,
+}
+
+/// One entry of an INFO list: its RefID and the absolute offset of its
+/// record.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ListEntry {
+    pub ref_id: u32,
+    pub offset: usize,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -191,6 +200,34 @@ impl<'a> Csar<'a> {
             }
         }
         None
+    }
+
+    /// The entries of an INFO list by its RefID (0x2100 audio, 0x2101 bank,
+    /// 0x2102 player, 0x2103 wave archive, 0x2104 set, 0x2105 group,
+    /// 0x2106 file).
+    pub fn list(&self, ref_id: u32) -> Result<Vec<ListEntry>, CsarError> {
+        let Some((_, list)) = self.info_list(ref_id) else {
+            return Ok(Vec::new());
+        };
+        let count = self.word(list).ok_or(CsarError::Truncated { at: list })? as usize;
+        let mut out = Vec::with_capacity(count.min(self.src.len() / LIST_ENTRY_LEN));
+        for index in 0..count {
+            let at = list
+                .checked_add(4)
+                .and_then(|at| at.checked_add(index.checked_mul(LIST_ENTRY_LEN)?))
+                .ok_or(CsarError::Truncated { at: list })?;
+            out.push(ListEntry {
+                ref_id: self.word(at).ok_or(CsarError::Truncated { at })?,
+                offset: list
+                    .checked_add(
+                        self.word(at + 4)
+                            .ok_or(CsarError::Truncated { at: at + 4 })?
+                            as usize,
+                    )
+                    .ok_or(CsarError::Truncated { at: at + 4 })?,
+            });
+        }
+        Ok(out)
     }
 
     /// The number of files in the File List.
@@ -474,6 +511,12 @@ mod tests {
                 size: 0xE0
             }
         );
+        let files = csar.list(FILE_LIST_ID).unwrap();
+        assert_eq!(files.len(), 2);
+        assert_eq!(files[0].ref_id, 0x220A);
+        assert_eq!(files[0].offset, 0x104);
+        assert_eq!(files[1].offset, 0x120);
+        assert!(csar.list(0x9999).unwrap().is_empty());
         assert_eq!(csar.file_count().unwrap(), Some(2));
         assert_eq!(csar.file(0).unwrap(), Some(&[0xAA; 4][..]));
         assert_eq!(
