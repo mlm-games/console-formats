@@ -8,7 +8,11 @@ use console_formats::gba::{
     rom,
     tile::{self, Bpp},
 };
-use console_formats::gc::memcard::{DirectoryEntry, Gci};
+use console_formats::gc::{
+    banner::Banner,
+    image::{self, Format},
+    memcard::{DirectoryEntry, Gci},
+};
 use console_formats::n64::{
     audio::Aifc,
     rom::{RomHeader, check_code},
@@ -64,6 +68,9 @@ fn feed(data: &[u8]) {
     let _ = Csar::parse(data);
     let _ = DirectoryEntry::parse(data);
     let _ = Gci::parse(data);
+    let _ = Banner::parse(data);
+    let _ = image::decode(Format::Rgb5a3, 4, 4, data, &[]);
+    let _ = image::decode(Format::Ci8, 8, 4, data, &[]);
     let _ = rom::Header::parse(data);
     let _ = tile::decode(data, Bpp::Four, &[], 2, 2);
     let _ = tile::decode(data, Bpp::Eight, &[], 2, 2);
