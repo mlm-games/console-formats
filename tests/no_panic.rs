@@ -32,6 +32,7 @@ use console_formats::wiiu::{
     bfstm::Bfstm,
     gtx::Gtx,
     gx2::TextureDescriptor,
+    rpx::Rpx,
     wfs::Wfs,
     wud::{DiscHeader, Fst, PartitionTable},
     wux::Wux,
@@ -93,6 +94,7 @@ fn feed(data: &[u8]) {
     let _ = Gtx::parse(data);
     let _ = TextureDescriptor::parse(data, 0);
     let _ = Wfs::parse(data);
+    let _ = Rpx::parse(data);
     let _ = DiscHeader::parse(data);
     let _ = PartitionTable::parse(data);
     let _ = Fst::parse(data);

@@ -10,7 +10,8 @@
 //! [`n64`] is Nintendo 64 (ROM header and byte orders, RDP texture formats,
 //! VADPCM audio),
 //! [`wii`] is Wii,
-//! [`wiiu`] is Wii U (WUD/WUX disc images, NW4F layout files, GX2 textures),
+//! [`wiiu`] is Wii U (WUD/WUX disc images, RPX/RPL executables, NW4F layout
+//! files, GX2 textures),
 //! and [`common`] holds what more than one family ships (Yaz0/Yay0, SARC,
 //! AAMP, DSP audio and its ADPCM codec, the NW4F resource header).
 //!

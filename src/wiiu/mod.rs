@@ -7,6 +7,7 @@ pub mod bfres;
 pub mod bfstm;
 pub mod gtx;
 pub mod gx2;
+pub mod rpx;
 pub mod wfs;
 pub mod wud;
 pub mod wux;
