@@ -128,6 +128,18 @@ impl<'a> Section<'a> {
         Some(out)
     }
 
+    /// The CRC32 words a CRC section stores, one per section.
+    pub fn crcs(&self) -> Option<Vec<u32>> {
+        if self.section_type != SHT_RPL_CRCS {
+            return None;
+        }
+        let mut out = Vec::with_capacity(self.data.len() / 4);
+        for index in 0..self.data.len() / 4 {
+            out.push(bytes::be32_at(self.data, index * 4)?);
+        }
+        Some(out)
+    }
+
     /// An import section's entry count and library name.
     pub fn import(&self) -> Option<Import<'a>> {
         if self.section_type != SHT_RPL_IMPORTS {
@@ -388,6 +400,29 @@ mod tests {
         let (size, payload) = section.compressed().unwrap();
         assert_eq!(size, 7);
         assert_eq!(payload, &[0x78, 0x9C]);
+    }
+
+    fn section(section_type: u32, data: &[u8]) -> Section<'_> {
+        Section {
+            name: "",
+            section_type,
+            flags: 0,
+            address: 0,
+            offset: 0,
+            size: data.len() as u32,
+            link: 0,
+            info: 0,
+            alignment: 0,
+            entry_size: 0,
+            data,
+        }
+    }
+
+    #[test]
+    fn crc_sections_expose_their_words() {
+        let data = [0_u8, 0, 0, 1, 0, 0, 0, 2];
+        assert_eq!(section(SHT_RPL_CRCS, &data).crcs().unwrap(), [1, 2]);
+        assert!(section(SHT_RPL_EXPORTS, &[]).crcs().is_none());
     }
 
     #[test]
