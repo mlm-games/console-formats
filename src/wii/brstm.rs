@@ -7,7 +7,7 @@
 //! INFO carries the codec at 0, loop flag 1, channels 2, sample rate 4, loop start 8, sample
 //! count 0xC, audio data offset 0x10, interleave block size 0x18 and last block size 0x28.
 
-use crate::common::audio::Codec;
+use crate::common::audio::{self, Codec};
 use crate::common::bytes;
 
 const MAGIC: [u8; 4] = *b"RSTM";
@@ -21,6 +21,7 @@ pub enum BrstmError {
     Truncated { at: usize },
     BadByteOrder { actual: [u8; 2] },
     BadHeader { at: usize, detail: &'static str },
+    UnsupportedCodec { codec: Codec },
 }
 
 impl std::fmt::Display for BrstmError {
@@ -34,6 +35,9 @@ impl std::fmt::Display for BrstmError {
             Self::Truncated { at } => write!(f, "the BRSTM file ends at {at:#x}"),
             Self::BadByteOrder { actual } => write!(f, "unknown byte order mark {actual:02X?}"),
             Self::BadHeader { at, detail } => write!(f, "bad BRSTM header at {at:#x}: {detail}"),
+            Self::UnsupportedCodec { codec } => {
+                write!(f, "the BRSTM codec {codec:?} is not decoded yet")
+            }
         }
     }
 }
@@ -204,6 +208,50 @@ impl<'a> Brstm<'a> {
             data,
         })
     }
+
+    /// Every channel's DSP-ADPCM frames decoded to s16 samples, trimmed to the
+    /// sample count.
+    pub fn decode(&self) -> Result<Vec<Vec<i16>>, BrstmError> {
+        if self.info.codec != Codec::DspAdpcm {
+            return Err(BrstmError::UnsupportedCodec {
+                codec: self.info.codec,
+            });
+        }
+        let samples = u32::try_from(self.info.samples).map_err(|_| BrstmError::BadHeader {
+            at: INFO_STREAM_AT + 0xC,
+            detail: "negative sample count",
+        })?;
+        let byte_count = audio::dsp_samples_to_bytes(samples).ok_or(BrstmError::BadHeader {
+            at: INFO_STREAM_AT + 0xC,
+            detail: "sample count overflows",
+        })?;
+        let channels = usize::from(self.info.channels);
+        let split = audio::deinterleave(
+            self.data,
+            self.info.block_size as usize,
+            channels,
+            byte_count,
+        )
+        .ok_or(BrstmError::BadHeader {
+            at: INFO_STREAM_AT + 0x18,
+            detail: "channel data truncated",
+        })?;
+        Ok(split
+            .iter()
+            .enumerate()
+            .map(|(index, data)| {
+                let coefficients = self
+                    .info
+                    .coefs
+                    .get(index)
+                    .copied()
+                    .unwrap_or([0; COEF_COUNT]);
+                let mut pcm = audio::dsp_adpcm_decode(data, &coefficients);
+                pcm.truncate(samples as usize);
+                pcm
+            })
+            .collect())
+    }
 }
 
 #[cfg(test)]
@@ -228,7 +276,7 @@ mod tests {
         out[info_at] = codec;
         out[info_at + 2] = 1;
         out[info_at + 4..info_at + 6].copy_from_slice(&32000_u16.to_be_bytes());
-        out[info_at + 0xC..info_at + 0x10].copy_from_slice(&4_u32.to_be_bytes());
+        out[info_at + 0xC..info_at + 0x10].copy_from_slice(&14_u32.to_be_bytes());
         out[info_at + 0x10..info_at + 0x14].copy_from_slice(&(data_at as u32).to_be_bytes());
         out[info_at + 0x18..info_at + 0x1C].copy_from_slice(&8_u32.to_be_bytes());
         if codec == 2 {
@@ -251,7 +299,7 @@ mod tests {
         assert_eq!(brstm.info.codec, Codec::Pcm16);
         assert_eq!(brstm.info.channels, 1);
         assert_eq!(brstm.info.sample_rate, 32000);
-        assert_eq!(brstm.info.samples, 4);
+        assert_eq!(brstm.info.samples, 14);
         assert_eq!(brstm.info.block_size, 8);
         assert!(brstm.info.coefs.is_empty());
         assert_eq!(brstm.data.len(), 8);
@@ -265,6 +313,21 @@ mod tests {
         assert_eq!(brstm.info.codec, Codec::DspAdpcm);
         assert_eq!(brstm.info.coefs.len(), 1);
         assert_eq!(brstm.info.coefs[0][1], 10);
+    }
+
+    #[test]
+    fn decodes_dsp_channels() {
+        let bytes = fixture(2);
+        let brstm = Brstm::parse(&bytes).unwrap();
+        let pcm = brstm.decode().unwrap();
+        assert_eq!(pcm.len(), 1);
+        assert_eq!(pcm[0], [0, 1, 0, 2]);
+        let bytes = fixture(1);
+        let brstm = Brstm::parse(&bytes).unwrap();
+        assert!(matches!(
+            brstm.decode(),
+            Err(BrstmError::UnsupportedCodec { .. })
+        ));
     }
 
     #[test]

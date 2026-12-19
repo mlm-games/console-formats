@@ -129,7 +129,7 @@ impl<'a> Dsp<'a> {
         let data = src
             .get(headers_len..)
             .ok_or(DspError::Truncated { at: headers_len })?;
-        let byte_count = samples_to_bytes(sample_count).ok_or(DspError::BadHeader {
+        let byte_count = audio::dsp_samples_to_bytes(sample_count).ok_or(DspError::BadHeader {
             at: 0,
             detail: "sample count overflows",
         })?;
@@ -178,7 +178,7 @@ impl<'a> Dsp<'a> {
         if channel >= self.channels.len() {
             return None;
         }
-        let byte_count = samples_to_bytes(self.sample_count)?;
+        let byte_count = audio::dsp_samples_to_bytes(self.sample_count)?;
         if self.channels.len() == 1 {
             return self.data.get(..byte_count).map(|data| data.to_vec());
         }
@@ -220,13 +220,6 @@ impl<'a> Dsp<'a> {
             })
             .collect()
     }
-}
-
-fn samples_to_bytes(samples: u32) -> Option<usize> {
-    let frames = u64::from(samples) / SAMPLES_PER_FRAME as u64;
-    let extra = u64::from(samples) % SAMPLES_PER_FRAME as u64;
-    let nibbles = frames * 16 + if extra == 0 { 0 } else { extra + 2 };
-    usize::try_from(nibbles.div_ceil(2)).ok()
 }
 
 #[cfg(test)]

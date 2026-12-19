@@ -11,6 +11,7 @@
 //! 0x23 and the REGN section (id 0x4003) holds 0x100-byte region entries from 0x20: the sample
 //! range and, per channel, a 6-byte ADPCM history record.
 
+use crate::common::audio;
 use crate::common::bytes;
 
 const MAGIC: [u8; 4] = *b"FSTM";
@@ -86,6 +87,9 @@ pub enum BfstmError {
         at: usize,
         detail: &'static str,
     },
+    UnsupportedCodec {
+        codec: Codec,
+    },
 }
 
 impl std::fmt::Display for BfstmError {
@@ -101,6 +105,9 @@ impl std::fmt::Display for BfstmError {
             Self::BadHeader { at, detail } => write!(f, "bad BFSTM header at {at:#x}: {detail}"),
             Self::BadSection { id, at, detail } => {
                 write!(f, "bad BFSTM section {id:#06x} at {at:#x}: {detail}")
+            }
+            Self::UnsupportedCodec { codec } => {
+                write!(f, "the BFSTM codec {codec:?} is not decoded yet")
             }
         }
     }
@@ -361,6 +368,42 @@ impl<'a> Bfstm<'a> {
             data,
         })
     }
+
+    /// Every channel's DSP-ADPCM frames decoded to s16 samples, trimmed to the
+    /// sample count.
+    pub fn decode(&self) -> Result<Vec<Vec<i16>>, BfstmError> {
+        if self.info.codec != Codec::DspAdpcm {
+            return Err(BfstmError::UnsupportedCodec {
+                codec: self.info.codec,
+            });
+        }
+        let byte_count =
+            audio::dsp_samples_to_bytes(self.info.samples).ok_or(BfstmError::BadHeader {
+                at: 0,
+                detail: "sample count overflows",
+            })?;
+        let channels = usize::from(self.info.channels);
+        let split = audio::deinterleave(
+            self.data,
+            self.info.block_size as usize,
+            channels,
+            byte_count,
+        )
+        .ok_or(BfstmError::BadHeader {
+            at: 0,
+            detail: "channel data truncated",
+        })?;
+        Ok(split
+            .iter()
+            .enumerate()
+            .map(|(index, data)| {
+                let coefficients = self.info.coefs.get(index).copied().unwrap_or([0; 16]);
+                let mut pcm = audio::dsp_adpcm_decode(data, &coefficients);
+                pcm.truncate(self.info.samples as usize);
+                pcm
+            })
+            .collect())
+    }
 }
 
 impl<'a> Info<'a> {
@@ -426,7 +469,7 @@ mod tests {
         out[stream + 2] = 1;
         out[stream + 3] = 1;
         out[stream + 4..stream + 8].copy_from_slice(&32000_u32.to_be_bytes());
-        out[stream + 0xC..stream + 0x10].copy_from_slice(&4_u32.to_be_bytes());
+        out[stream + 0xC..stream + 0x10].copy_from_slice(&14_u32.to_be_bytes());
         out[stream + 0x14..stream + 0x18].copy_from_slice(&8_u32.to_be_bytes());
         if codec == 2 {
             let table = INFO_AT + 8 + CHANNEL_TABLE_OFFSET;
@@ -471,7 +514,7 @@ mod tests {
         assert!(!bfstm.info.looped);
         assert_eq!(bfstm.info.channels, 1);
         assert_eq!(bfstm.info.sample_rate, 32000);
-        assert_eq!(bfstm.info.samples, 4);
+        assert_eq!(bfstm.info.samples, 14);
         assert_eq!(bfstm.info.block_size, 8);
         assert!(bfstm.info.coefs.is_empty());
         assert_eq!(bfstm.data.len(), DATA_SIZE - DATA_HEADER_LEN);
@@ -485,6 +528,21 @@ mod tests {
         assert_eq!(bfstm.info.codec, Codec::DspAdpcm);
         assert_eq!(bfstm.info.coefs.len(), 1);
         assert_eq!(bfstm.info.coefs[0][1], 10);
+    }
+
+    #[test]
+    fn decodes_dsp_channels() {
+        let bytes = fixture(2);
+        let bfstm = Bfstm::parse(&bytes).unwrap();
+        let pcm = bfstm.decode().unwrap();
+        assert_eq!(pcm.len(), 1);
+        assert_eq!(pcm[0], [0, 1, 0, 2]);
+        let bytes = fixture(1);
+        let bfstm = Bfstm::parse(&bytes).unwrap();
+        assert!(matches!(
+            bfstm.decode(),
+            Err(BfstmError::UnsupportedCodec { .. })
+        ));
     }
 
     #[test]

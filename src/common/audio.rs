@@ -87,6 +87,69 @@ pub fn dsp_adpcm_decode_with_history(
     out
 }
 
+/// The bytes of DSP-ADPCM frames holding a sample count.
+pub fn dsp_samples_to_bytes(samples: u32) -> Option<usize> {
+    let frames = u64::from(samples) / DSP_FRAME_SAMPLES as u64;
+    let extra = u64::from(samples) % DSP_FRAME_SAMPLES as u64;
+    let nibbles = frames * 16 + if extra == 0 { 0 } else { extra + 2 };
+    usize::try_from(nibbles.div_ceil(2)).ok()
+}
+
+/// Splits interleaved channel data, `interleave` bytes per channel per round,
+/// into per-channel streams of `output_size` bytes.
+///
+/// The last round may be shorter than the interleave, and the output is
+/// zero-padded when the input runs out first, following VGAudio's
+/// `InterleaveExtensions.DeInterleave`. A single channel is read directly.
+pub fn deinterleave(
+    data: &[u8],
+    interleave: usize,
+    channels: usize,
+    output_size: usize,
+) -> Option<Vec<Vec<u8>>> {
+    if channels == 0 {
+        return None;
+    }
+    if channels == 1 {
+        return Some(vec![data.get(..output_size)?.to_vec()]);
+    }
+    if interleave == 0 || data.len() % channels != 0 {
+        return None;
+    }
+    let input_size = data.len() / channels;
+    let in_blocks = input_size.div_ceil(interleave);
+    let out_blocks = output_size.div_ceil(interleave);
+    if in_blocks == 0 || out_blocks == 0 {
+        return Some(vec![Vec::new(); channels]);
+    }
+    let last_in = input_size - (in_blocks - 1) * interleave;
+    let last_out = output_size - (out_blocks - 1) * interleave;
+    let blocks = in_blocks.min(out_blocks);
+    let mut outputs: Vec<Vec<u8>> = (0..channels).map(|_| vec![0_u8; output_size]).collect();
+    for block in 0..blocks {
+        let current_in = if block == in_blocks - 1 {
+            last_in
+        } else {
+            interleave
+        };
+        let current_out = if block == out_blocks - 1 {
+            last_out
+        } else {
+            interleave
+        };
+        let copy = current_in.min(current_out);
+        let target = block * interleave;
+        for (channel, output) in outputs.iter_mut().enumerate() {
+            let at = block * interleave * channels + current_in * channel;
+            let bytes = data.get(at..at + copy)?;
+            output
+                .get_mut(target..target + copy)?
+                .copy_from_slice(bytes);
+        }
+    }
+    Some(outputs)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -105,6 +168,30 @@ mod tests {
         let coefficients = [0_i16; 16];
         let frame = [0x7F, 0x70, 0, 0, 0, 0, 0, 0];
         assert_eq!(dsp_adpcm_decode(&frame, &coefficients)[0], i16::MAX);
+    }
+
+    #[test]
+    fn dsp_sample_counts_round_to_frames() {
+        assert_eq!(dsp_samples_to_bytes(0), Some(0));
+        assert_eq!(dsp_samples_to_bytes(14), Some(8));
+        assert_eq!(dsp_samples_to_bytes(16), Some(10));
+        assert_eq!(dsp_samples_to_bytes(20), Some(12));
+    }
+
+    #[test]
+    fn interleaved_blocks_split_per_channel() {
+        let data = [1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4];
+        let split = deinterleave(&data, 4, 2, 8).unwrap();
+        assert_eq!(split[0], [1, 1, 1, 1, 3, 3, 3, 3]);
+        assert_eq!(split[1], [2, 2, 2, 2, 4, 4, 4, 4]);
+        let split = deinterleave(&data, 4, 2, 6).unwrap();
+        assert_eq!(split[0], [1, 1, 1, 1, 3, 3]);
+        assert_eq!(split[1], [2, 2, 2, 2, 4, 4]);
+        assert_eq!(
+            deinterleave(&data, 0, 1, 5).unwrap(),
+            vec![vec![1, 1, 1, 1, 2]]
+        );
+        assert!(deinterleave(&data, 0, 2, 8).is_none());
     }
 
     #[test]
