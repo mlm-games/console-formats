@@ -91,22 +91,27 @@ impl<'a> DirectoryEntry<'a> {
         })
     }
 
+    /// The low two image key bits: 0 or 3 is no banner, 1 CI8, 2 RGB5A3.
+    pub fn banner_format(&self) -> u8 {
+        self.image_key & 0x03
+    }
+
     pub fn has_banner(&self) -> bool {
-        self.image_key & 0x02 != 0
+        matches!(self.banner_format(), 1 | 2)
     }
 
     /// Icon animation runs forward or ping-pongs.
     pub fn ping_pong(&self) -> bool {
-        self.image_key & 0x01 != 0
+        self.image_key & 0x04 != 0
     }
 
     /// Banner colours are CI8 rather than RGB5A3.
     pub fn banner_ci8(&self) -> bool {
-        self.image_key & 0x04 != 0
+        self.banner_format() == 1
     }
 
-    /// Two bits per icon: 0 is CI8 with a shared palette, 1 RGB5A3, 2 CI8 with
-    /// a palette after each frame.
+    /// Two bits per icon: 0 none, 1 CI8 with a shared palette, 2 RGB5A3, 3 CI8
+    /// with a palette after each frame.
     pub fn icon_graphics(&self, icon: usize) -> Option<u8> {
         if icon >= 8 {
             return None;
@@ -159,14 +164,14 @@ impl<'a> DirectoryEntry<'a> {
             }
             let graphics = self.icon_graphics(icon)?;
             let format = match graphics {
-                1 => Format::Rgb5a3,
-                0 | 2 => Format::Ci8,
+                1 | 3 => Format::Ci8,
+                2 => Format::Rgb5a3,
                 _ => return None,
             };
             let len = pixel_len(format, ICON_SIZE, ICON_SIZE);
             let pixels = bytes::slice_at(data, at, len)?;
             at += len;
-            let palette = if format == Format::Ci8 && graphics == 2 {
+            let palette = if format == Format::Ci8 && graphics == 3 {
                 let palette = bytes::slice_at(data, at, PALETTE_LEN)?;
                 at += PALETTE_LEN;
                 Some(palette)
@@ -254,7 +259,7 @@ mod tests {
         let mut out = vec![0_u8; DIR_ENTRY_LEN + BLOCK_LEN];
         out[GAME_CODE_AT..GAME_CODE_AT + GAME_CODE_LEN].copy_from_slice(b"GTST");
         out[MAKER_CODE_AT..MAKER_CODE_AT + MAKER_CODE_LEN].copy_from_slice(b"01");
-        out[IMAGE_KEY_AT] = 0x07;
+        out[IMAGE_KEY_AT] = 0x05;
         out[FILENAME_AT..FILENAME_AT + 8].copy_from_slice(b"save.bin");
         out[MODIFIED_AT..MODIFIED_AT + 4].copy_from_slice(&0x1234_u32.to_be_bytes());
         out[IMAGE_OFFSET_AT..IMAGE_OFFSET_AT + 4].copy_from_slice(&0x20_u32.to_be_bytes());
@@ -312,7 +317,7 @@ mod tests {
 
     #[test]
     fn reads_banner_and_icon_images() {
-        let entry_bytes = image_entry(0x02, 0b01, 0b01);
+        let entry_bytes = image_entry(0x02, 0b10, 0b01);
         let entry = DirectoryEntry::parse(&entry_bytes).unwrap();
         let mut data = vec![0_u8; 0x1800 + 0x800];
         data[0..2].copy_from_slice(&0xFC00_u16.to_be_bytes());
@@ -328,7 +333,7 @@ mod tests {
 
     #[test]
     fn reads_ci8_images_with_shared_palettes() {
-        let entry_bytes = image_entry(0x06, 0b00, 0b1111);
+        let entry_bytes = image_entry(0x05, 0b0101, 0b1111);
         let entry = DirectoryEntry::parse(&entry_bytes).unwrap();
         let banner_palette = 0xC00;
         let icons = banner_palette + 0x200;
