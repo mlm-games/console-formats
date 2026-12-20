@@ -20,6 +20,7 @@ out-of-bounds read.
 - `n64/` — Nintendo 64: VADPCM audio in AIFC containers (`audio`), the ROM
   header and its three dump byte orders (`rom`), and the RDP texture formats
   expanded to RGBA8 (`tex`).
+- `snk/` — SNK: Neo Geo Pocket ROM headers (`ngp`).
 - `sony/` — Sony: PARAM.SFO metadata (`param_sfo`).
 - `wii/` — Wii: the U8 archive (`arc`), TPL textures (`tpl`), BRRES
   resources with their index groups and TEX0 textures (`brres`), and BRSTM

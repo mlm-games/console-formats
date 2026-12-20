@@ -16,6 +16,7 @@ use console_formats::n64::{
     rom::{RomHeader, check_code},
     tex,
 };
+use console_formats::snk::ngp::Header as NgpHeader;
 use console_formats::sony::param_sfo::ParamSfo;
 use console_formats::wii::{
     arc::U8,
@@ -96,6 +97,7 @@ fn feed(data: &[u8]) {
     let _ = Rpx::parse(data);
     let _ = ParamSfo::parse(data);
     let _ = LynxHeader::parse(data);
+    let _ = NgpHeader::parse(data);
     let _ = DiscHeader::parse(data);
     let _ = PartitionTable::parse(data);
     let _ = Fst::parse(data);
