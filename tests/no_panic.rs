@@ -5,6 +5,7 @@ use console_formats::common::{
 use console_formats::ctr::{
     cia::Cia, csar::Csar, exefs::Exefs, ncch::Ncch, ncsd::Ncsd, romfs::RomFs, smdh::Smdh,
 };
+use console_formats::fujitsu::d77::Image as D77Image;
 use console_formats::gba::tile::{self, Bpp};
 use console_formats::gc::{
     banner::Banner,
@@ -80,6 +81,7 @@ fn feed(data: &[u8]) {
     let _ = Banner::parse(data);
     let _ = image::decode(Format::Rgb5a3, 4, 4, data, &[]);
     let _ = image::decode(Format::Ci8, 8, 4, data, &[]);
+    let _ = D77Image::parse(data);
     let _ = tile::decode(data, Bpp::Four, &[], 2, 2);
     let _ = tile::decode(data, Bpp::Eight, &[], 2, 2);
     let _ = Aifc::parse(data);

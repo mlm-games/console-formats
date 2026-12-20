@@ -45,6 +45,7 @@ pub trait Texture {
 pub mod atari;
 pub mod common;
 pub mod ctr;
+pub mod fujitsu;
 pub mod gba;
 pub mod gc;
 pub mod mattel;

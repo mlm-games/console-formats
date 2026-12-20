@@ -9,6 +9,7 @@ out-of-bounds read.
 - `ctr/` — 3DS: the NCSD cartridge image (`ncsd`) and NCCH content
   containers (`ncch`), header and region metadata, SMDH icons and titles
   (`smdh`), and CSAR sound archives (`csar`).
+- `fujitsu/` — Fujitsu: FM Towns D77 floppy images (`d77`).
 - `gba/` — Game Boy Advance: 4bpp/8bpp tile graphics with BGR555
   palettes (`tile`). Cartridge headers live in the `gba_cart` crate.
 - `gc/` — GameCube: disc image + FST (`disc`, via `nod` for RVZ containers),
