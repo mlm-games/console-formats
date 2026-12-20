@@ -21,6 +21,7 @@ out-of-bounds read.
   header and its three dump byte orders (`rom`), and the RDP texture formats
   expanded to RGBA8 (`tex`).
 - `nec/` — NEC: PC Engine HuCard images (`hucard`).
+- `sega/` — Sega: Mega Drive and 32X cartridge headers (`megadrive`).
 - `snk/` — SNK: Neo Geo Pocket ROM headers (`ngp`).
 - `sony/` — Sony: PARAM.SFO metadata (`param_sfo`).
 - `wii/` — Wii: the U8 archive (`arc`), TPL textures (`tpl`), BRRES
