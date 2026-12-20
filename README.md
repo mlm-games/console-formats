@@ -23,7 +23,8 @@ out-of-bounds read.
 - `mattel/` — Mattel: Intellivision Intellicart ROM images (`intellivision`).
 - `nec/` — NEC: PC Engine HuCard images (`hucard`).
 - `pokemini/` — Pokémon Mini: cartridge headers (`cartridge`).
-- `sega/` — Sega: Mega Drive and 32X cartridge headers (`megadrive`).
+- `sega/` — Sega: Mega Drive and 32X cartridge headers (`megadrive`), Dreamcast GDI
+track lists (`gdi`) and IP.BIN bootstrap headers (`ipbin`).
 - `snk/` — SNK: Neo Geo Pocket ROM headers (`ngp`).
 - `sony/` — Sony: PARAM.SFO metadata (`param_sfo`).
 - `wii/` — Wii: the U8 archive (`arc`), TPL textures (`tpl`), BRRES
