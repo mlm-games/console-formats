@@ -20,6 +20,7 @@ use console_formats::nec::hucard::Rom as HuCard;
 use console_formats::sega::megadrive::Header as MegaDriveHeader;
 use console_formats::snk::ngp::Header as NgpHeader;
 use console_formats::sony::param_sfo::ParamSfo;
+use console_formats::three_do::opera::Disc as ThreeDoDisc;
 use console_formats::wii::{
     arc::U8,
     brres::{Brres, mdl0::Mdl0, tex0::Tex0},
@@ -99,6 +100,7 @@ fn feed(data: &[u8]) {
     let _ = Wfs::parse(data);
     let _ = Rpx::parse(data);
     let _ = ParamSfo::parse(data);
+    let _ = ThreeDoDisc::parse(data);
     let _ = Xex::parse(data);
     let _ = LynxHeader::parse(data);
     let _ = JaguarImage::parse(data);
@@ -122,10 +124,10 @@ fn parsers_never_panic_on_arbitrary_bytes() {
         }
         feed(&data);
     }
-    let magics: [&[u8; 4]; 25] = [
+    let magics: [&[u8; 4]; 26] = [
         b"Yaz0", b"Yay0", b"SARC", b"AAMP", b"bres", b"RSTM", b"FFNT", b"FLIM", b"FLYT", b"FRES",
         b"FSTM", b"Gfx2", b"IVFC", b"NCSD", b"NCCH", b"TEX0", b"EXFS", b"WUX0", b"FST\0", b"FORM",
-        b"SMDH", b"CSAR", b"\x7FELF", b"\0PSF", b"LYNX",
+        b"SMDH", b"CSAR", b"\x7FELF", b"\0PSF", b"LYNX", b"\x01ZZZ",
     ];
     for magic in magics {
         let mut data = magic.to_vec();

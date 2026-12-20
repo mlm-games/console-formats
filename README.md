@@ -35,6 +35,7 @@ out-of-bounds read.
   layouts), and RPX/RPL executables (`rpx`).
 - `atari/` — Atari: Jaguar cartridge images (`jaguar`), Lynx cartridge
   headers (`lynx`).
+- `three_do/` — 3DO: the Opera disc filesystem (`opera`).
 - `xbox/` — Xbox 360: XEX2 executables (`xex`).
 - `common/` — formats more than one family ships: Yaz0/Yay0, SARC, AAMP, DSP
   audio with its ADPCM codec (`dsp`), the NW4F resource header, and
