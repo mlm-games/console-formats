@@ -33,7 +33,8 @@ out-of-bounds read.
   BFSTM streamed audio (`bfstm`), GTX textures over the GX2 descriptor (`gtx`,
   `gx2`), and the WFS filesystem (`wfs`: volume header, directory walk, file
   layouts), and RPX/RPL executables (`rpx`).
-- `atari/` — Atari: Lynx cartridge headers (`lynx`).
+- `atari/` — Atari: Jaguar cartridge images (`jaguar`), Lynx cartridge
+  headers (`lynx`).
 - `common/` — formats more than one family ships: Yaz0/Yay0, SARC, AAMP, DSP
   audio with its ADPCM codec (`dsp`), the NW4F resource header, and
   bounds-checked byte reads.

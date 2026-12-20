@@ -1,4 +1,4 @@
-use console_formats::atari::lynx::Header as LynxHeader;
+use console_formats::atari::{jaguar::Image as JaguarImage, lynx::Header as LynxHeader};
 use console_formats::common::{
     aamp::Aamp, audio, dsp::Dsp, nw4f::ResourceFile, sarc::Sarc, yay0, yaz0,
 };
@@ -99,6 +99,7 @@ fn feed(data: &[u8]) {
     let _ = Rpx::parse(data);
     let _ = ParamSfo::parse(data);
     let _ = LynxHeader::parse(data);
+    let _ = JaguarImage::parse(data);
     let _ = NgpHeader::parse(data);
     let _ = HuCard::parse(data);
     let _ = MegaDriveHeader::parse(data);
