@@ -39,7 +39,8 @@ track lists (`gdi`) and IP.BIN bootstrap headers (`ipbin`).
 - `atari/` — Atari: Jaguar cartridge images (`jaguar`), Lynx cartridge
   headers (`lynx`).
 - `three_do/` — 3DO: the Opera disc filesystem (`opera`).
-- `xbox/` — Xbox 360: XEX2 executables (`xex`).
+- `xbox/` — Xbox and Xbox 360: XEX2 executables (`xex`), XDVDFS disc
+  images (`xdvdfs`).
 - `common/` — formats more than one family ships: Yaz0/Yay0, SARC, AAMP, DSP
   audio with its ADPCM codec (`dsp`), the NW4F resource header, and
   bounds-checked byte reads.

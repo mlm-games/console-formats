@@ -42,7 +42,7 @@ use console_formats::wiiu::{
     wud::{DiscHeader, Fst, PartitionTable},
     wux::Wux,
 };
-use console_formats::xbox::xex::Xex;
+use console_formats::xbox::{xdvdfs::Xdvdfs, xex::Xex};
 
 fn next(state: &mut u64) -> u64 {
     let mut value = *state;
@@ -104,6 +104,7 @@ fn feed(data: &[u8]) {
     let _ = ParamSfo::parse(data);
     let _ = ThreeDoDisc::parse(data);
     let _ = Xex::parse(data);
+    let _ = Xdvdfs::parse(data);
     let _ = LynxHeader::parse(data);
     let _ = JaguarImage::parse(data);
     let _ = NgpHeader::parse(data);
