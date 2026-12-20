@@ -9,7 +9,7 @@
 //! memory card saves),
 //! [`n64`] is Nintendo 64 (ROM header and byte orders, RDP texture formats,
 //! VADPCM audio),
-//! [`wii`] is Wii,
+//! [`sony`] is Sony (PARAM.SFO metadata), [`wii`] is Wii,
 //! [`wiiu`] is Wii U (WUD/WUX disc images, RPX/RPL executables, NW4F layout
 //! files, GX2 textures),
 //! and [`common`] holds what more than one family ships (Yaz0/Yay0, SARC,
@@ -47,5 +47,6 @@ pub mod ctr;
 pub mod gba;
 pub mod gc;
 pub mod n64;
+pub mod sony;
 pub mod wii;
 pub mod wiiu;
