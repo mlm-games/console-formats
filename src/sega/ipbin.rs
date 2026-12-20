@@ -154,7 +154,7 @@ mod tests {
         let mut out = vec![0_u8; HEADER_LEN];
         out[..16].copy_from_slice(&MAGIC);
         out[MAKER_AT..MAKER_AT + 16].copy_from_slice(b"SEGA ENTERPRISES");
-        out[DEVICE_AT..DEVICE_AT + 13].copy_from_slice(b"0000 CD-ROM1/1");
+        out[DEVICE_AT..DEVICE_AT + 14].copy_from_slice(b"0000 CD-ROM1/1");
         out[AREA_AT..AREA_AT + 3].copy_from_slice(b"JUE");
         out[PERIPHERALS_AT..PERIPHERALS_AT + 8].copy_from_slice(b"E000F10 ");
         out[PRODUCT_AT..PRODUCT_AT + PRODUCT_LEN].copy_from_slice(b"T-00000   ");
