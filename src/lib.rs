@@ -48,6 +48,7 @@ pub mod ctr;
 pub mod gba;
 pub mod gc;
 pub mod mattel;
+pub mod msx;
 pub mod n64;
 pub mod nec;
 pub mod pokemini;

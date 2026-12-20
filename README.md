@@ -21,6 +21,7 @@ out-of-bounds read.
   header and its three dump byte orders (`rom`), and the RDP texture formats
   expanded to RGBA8 (`tex`).
 - `mattel/` — Mattel: Intellivision Intellicart ROM images (`intellivision`).
+- `msx/` — MSX: cartridge ROM headers (`cartridge`).
 - `nec/` — NEC: PC Engine HuCard images (`hucard`).
 - `pokemini/` — Pokémon Mini: cartridge headers (`cartridge`).
 - `sega/` — Sega: Mega Drive and 32X cartridge headers (`megadrive`), Dreamcast GDI
