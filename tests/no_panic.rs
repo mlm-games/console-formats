@@ -1,3 +1,4 @@
+use console_formats::atari::lynx::Header as LynxHeader;
 use console_formats::common::{
     aamp::Aamp, audio, dsp::Dsp, nw4f::ResourceFile, sarc::Sarc, yay0, yaz0,
 };
@@ -94,6 +95,7 @@ fn feed(data: &[u8]) {
     let _ = Wfs::parse(data);
     let _ = Rpx::parse(data);
     let _ = ParamSfo::parse(data);
+    let _ = LynxHeader::parse(data);
     let _ = DiscHeader::parse(data);
     let _ = PartitionTable::parse(data);
     let _ = Fst::parse(data);
@@ -111,10 +113,10 @@ fn parsers_never_panic_on_arbitrary_bytes() {
         }
         feed(&data);
     }
-    let magics: [&[u8; 4]; 24] = [
+    let magics: [&[u8; 4]; 25] = [
         b"Yaz0", b"Yay0", b"SARC", b"AAMP", b"bres", b"RSTM", b"FFNT", b"FLIM", b"FLYT", b"FRES",
         b"FSTM", b"Gfx2", b"IVFC", b"NCSD", b"NCCH", b"TEX0", b"EXFS", b"WUX0", b"FST\0", b"FORM",
-        b"SMDH", b"CSAR", b"\x7FELF", b"\0PSF",
+        b"SMDH", b"CSAR", b"\x7FELF", b"\0PSF", b"LYNX",
     ];
     for magic in magics {
         let mut data = magic.to_vec();

@@ -1,7 +1,7 @@
 //! Readers for console game formats, organised by platform.
 //!
 //! Each platform module owns the on-disc formats of one console family purely
-//! as data: [`ctr`] is the 3DS (NCSD/NCCH containers, SMDH metadata, CSAR
+//! as data: [`atari`] is Atari (Lynx cartridges), [`ctr`] is the 3DS (NCSD/NCCH containers, SMDH metadata, CSAR
 //! sound archives), [`gc`]
 //! is GameCube
 //! (disc/FST, RARC/Yaz0 archives, J3D animation chunks, J2D panes, DZS stage
@@ -42,6 +42,7 @@ pub trait Texture {
     fn decode_rgba(&self) -> Result<Vec<u8>, Self::Error>;
 }
 
+pub mod atari;
 pub mod common;
 pub mod ctr;
 pub mod gba;
