@@ -35,6 +35,7 @@ out-of-bounds read.
   layouts), and RPX/RPL executables (`rpx`).
 - `atari/` — Atari: Jaguar cartridge images (`jaguar`), Lynx cartridge
   headers (`lynx`).
+- `xbox/` — Xbox 360: XEX2 executables (`xex`).
 - `common/` — formats more than one family ships: Yaz0/Yay0, SARC, AAMP, DSP
   audio with its ADPCM codec (`dsp`), the NW4F resource header, and
   bounds-checked byte reads.
