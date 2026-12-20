@@ -58,6 +58,7 @@ pub mod sega;
 pub mod snk;
 pub mod sony;
 pub mod three_do;
+pub mod virtualboy;
 pub mod wii;
 pub mod wiiu;
 pub mod xbox;

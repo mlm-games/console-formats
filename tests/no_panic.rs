@@ -26,6 +26,7 @@ use console_formats::sega::{gdi::Gdi, ipbin::IpBin, megadrive::Header as MegaDri
 use console_formats::snk::ngp::Header as NgpHeader;
 use console_formats::sony::param_sfo::ParamSfo;
 use console_formats::three_do::opera::Disc as ThreeDoDisc;
+use console_formats::virtualboy::cartridge::Header as VirtualBoyHeader;
 use console_formats::wii::{
     arc::U8,
     brres::{Brres, mdl0::Mdl0, tex0::Tex0},
@@ -108,6 +109,7 @@ fn feed(data: &[u8]) {
     let _ = ParamSfo::parse(data);
     let _ = ThreeDoDisc::parse(data);
     let _ = Xex::parse(data);
+    let _ = VirtualBoyHeader::parse(data);
     let _ = Xdvdfs::parse(data);
     let _ = LynxHeader::parse(data);
     let _ = JaguarImage::parse(data);

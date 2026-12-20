@@ -30,6 +30,7 @@ out-of-bounds read.
 track lists (`gdi`) and IP.BIN bootstrap headers (`ipbin`).
 - `snk/` — SNK: Neo Geo Pocket ROM headers (`ngp`).
 - `sony/` — Sony: PARAM.SFO metadata (`param_sfo`).
+- `virtualboy/` — Virtual Boy: cartridge headers (`cartridge`).
 - `wii/` — Wii: the U8 archive (`arc`), TPL textures (`tpl`), BRRES
   resources with their index groups and TEX0 textures (`brres`), and BRSTM
   streamed audio (`brstm`).
