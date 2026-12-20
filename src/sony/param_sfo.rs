@@ -199,13 +199,13 @@ mod tests {
         out[KEY_TABLE_AT..KEY_TABLE_AT + 4].copy_from_slice(&(KEY_TABLE as u32).to_le_bytes());
         out[DATA_TABLE_AT..DATA_TABLE_AT + 4].copy_from_slice(&(DATA_TABLE as u32).to_le_bytes());
         out[ENTRY_COUNT_AT..ENTRY_COUNT_AT + 4].copy_from_slice(&2_u32.to_le_bytes());
-        let parental = "PARENTAL_LEVEL\\0";
-        let title = "TITLE\\0";
+        let parental = "PARENTAL_LEVEL\0";
+        let title = "TITLE\0";
         out[KEY_TABLE..KEY_TABLE + parental.len()].copy_from_slice(parental.as_bytes());
         out[KEY_TABLE + parental.len()..KEY_TABLE + parental.len() + title.len()]
             .copy_from_slice(title.as_bytes());
         out[DATA_TABLE..DATA_TABLE + 4].copy_from_slice(&3_u32.to_le_bytes());
-        out[DATA_TABLE + 4..DATA_TABLE + 9].copy_from_slice(b"Test\\0");
+        out[DATA_TABLE + 4..DATA_TABLE + 9].copy_from_slice(b"Test\0");
 
         let first = HEADER_LEN;
         out[first..first + 2].copy_from_slice(&0_u16.to_le_bytes());
@@ -250,7 +250,7 @@ mod tests {
             Err(SfoError::Truncated { .. })
         ));
         assert!(matches!(
-            ParamSfo::parse(b"PSF\\0"),
+            ParamSfo::parse(b"PSF\0"),
             Err(SfoError::BadMagic { .. })
         ));
         let mut bytes = fixture();

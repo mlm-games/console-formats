@@ -341,7 +341,7 @@ mod tests {
         image[entry + 4..entry + 8].copy_from_slice(&1_u32.to_be_bytes());
         image[entry + 0x10..entry + 0x14].copy_from_slice(&4_u32.to_be_bytes());
         image[entry + 0x14..entry + 0x18].copy_from_slice(&1_u32.to_be_bytes());
-        image[entry + 0x20..entry + 0x25].copy_from_slice(b"File");
+        image[entry + 0x20..entry + 0x24].copy_from_slice(b"File");
         image[entry + 0x40..entry + 0x44].copy_from_slice(&0_u32.to_be_bytes());
         image[entry + 0x44..entry + 0x48].copy_from_slice(&1_u32.to_be_bytes());
         image

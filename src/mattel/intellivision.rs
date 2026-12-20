@@ -268,7 +268,7 @@ mod tests {
             Err(IcartError::BadSegmentRange { .. })
         ));
         let mut bytes = fixture();
-        bytes[4] ^= 0xFF;
+        bytes[5] ^= 0xFF;
         assert!(matches!(
             Image::parse(&bytes),
             Err(IcartError::BadChecksum { .. })

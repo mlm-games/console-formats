@@ -292,7 +292,7 @@ mod tests {
     use super::*;
 
     const TABLE_AT: usize = 0x40;
-    const NAMES_AT: usize = 0xC0;
+    const NAMES_AT: usize = 0x110;
 
     fn fixture() -> Vec<u8> {
         let names: &[u8] = b"\0.shstrtab\0.text\0.fexports\0.fimport_coreinit\0";
