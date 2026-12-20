@@ -7,7 +7,7 @@
 //! (disc/FST, RARC/Yaz0 archives, J3D animation chunks, J2D panes, DZS stage
 //! tables, THP movies, BTI/GX textures, the Dolphin FIFO `.dff` container and
 //! memory card saves),
-//! [`nec`] is NEC (PC Engine HuCards), [`n64`] is Nintendo 64 (ROM header and byte orders, RDP texture formats,
+//! [`mattel`] is Mattel (Intellivision Intellicart images), [`nec`] is NEC (PC Engine HuCards), [`n64`] is Nintendo 64 (ROM header and byte orders, RDP texture formats,
 //! VADPCM audio),
 //! [`sega`] is Sega (Mega Drive and 32X cartridge headers), [`snk`] is SNK (Neo Geo Pocket ROMs), [`sony`] is Sony (PARAM.SFO metadata), [`wii`] is Wii,
 //! [`wiiu`] is Wii U (WUD/WUX disc images, RPX/RPL executables, NW4F layout
@@ -47,6 +47,7 @@ pub mod common;
 pub mod ctr;
 pub mod gba;
 pub mod gc;
+pub mod mattel;
 pub mod n64;
 pub mod nec;
 pub mod sega;

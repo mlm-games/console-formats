@@ -11,6 +11,7 @@ use console_formats::gc::{
     image::{self, Format},
     memcard::{DirectoryEntry, Gci},
 };
+use console_formats::mattel::intellivision::Image as Intellicart;
 use console_formats::n64::{
     audio::Aifc,
     rom::{RomHeader, check_code},
@@ -106,6 +107,7 @@ fn feed(data: &[u8]) {
     let _ = JaguarImage::parse(data);
     let _ = NgpHeader::parse(data);
     let _ = HuCard::parse(data);
+    let _ = Intellicart::parse(data);
     let _ = MegaDriveHeader::parse(data);
     let _ = DiscHeader::parse(data);
     let _ = PartitionTable::parse(data);

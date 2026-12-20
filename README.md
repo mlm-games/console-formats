@@ -20,6 +20,7 @@ out-of-bounds read.
 - `n64/` — Nintendo 64: VADPCM audio in AIFC containers (`audio`), the ROM
   header and its three dump byte orders (`rom`), and the RDP texture formats
   expanded to RGBA8 (`tex`).
+- `mattel/` — Mattel: Intellivision Intellicart ROM images (`intellivision`).
 - `nec/` — NEC: PC Engine HuCard images (`hucard`).
 - `sega/` — Sega: Mega Drive and 32X cartridge headers (`megadrive`).
 - `snk/` — SNK: Neo Geo Pocket ROM headers (`ngp`).
