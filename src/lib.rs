@@ -9,7 +9,7 @@
 //! memory card saves),
 //! [`mattel`] is Mattel (Intellivision Intellicart images), [`nec`] is NEC (PC Engine HuCards), [`n64`] is Nintendo 64 (ROM header and byte orders, RDP texture formats,
 //! VADPCM audio),
-//! [`pokemini`] is the Pokémon Mini (cartridge headers), [`sega`] is Sega (Mega Drive and 32X cartridge headers), [`snk`] is SNK (Neo Geo Pocket ROMs), [`sony`] is Sony (PARAM.SFO metadata), [`wii`] is Wii,
+//! [`philips`] is CD-i (volume descriptors, directory records), [`pokemini`] is the Pokémon Mini (cartridge headers), [`sega`] is Sega (Mega Drive and 32X cartridge headers), [`snk`] is SNK (Neo Geo Pocket ROMs), [`sony`] is Sony (PARAM.SFO metadata), [`wii`] is Wii,
 //! [`wiiu`] is Wii U (WUD/WUX disc images, RPX/RPL executables, NW4F layout
 //! files, GX2 textures), [`xbox`] is Xbox and Xbox 360 (XEX2 executables, XDVDFS disc images),
 //! and [`common`] holds what more than one family ships (Yaz0/Yay0, SARC,
@@ -51,6 +51,7 @@ pub mod mattel;
 pub mod msx;
 pub mod n64;
 pub mod nec;
+pub mod philips;
 pub mod pokemini;
 pub mod sega;
 pub mod snk;

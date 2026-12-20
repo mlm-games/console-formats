@@ -19,6 +19,7 @@ use console_formats::n64::{
     tex,
 };
 use console_formats::nec::hucard::Rom as HuCard;
+use console_formats::philips::cdi::{DirectoryRecord as CdiRecord, VolumeDescriptor as CdiVolume};
 use console_formats::pokemini::cartridge::Cartridge as PokemonMiniCartridge;
 use console_formats::sega::{gdi::Gdi, ipbin::IpBin, megadrive::Header as MegaDriveHeader};
 use console_formats::snk::ngp::Header as NgpHeader;
@@ -116,6 +117,8 @@ fn feed(data: &[u8]) {
     let _ = IpBin::parse(data);
     let _ = Gdi::parse(&String::from_utf8_lossy(data));
     let _ = PokemonMiniCartridge::parse(data);
+    let _ = CdiVolume::parse(data);
+    let _ = CdiRecord::parse(data);
     let _ = DiscHeader::parse(data);
     let _ = PartitionTable::parse(data);
     let _ = Fst::parse(data);

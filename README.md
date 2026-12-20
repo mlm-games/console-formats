@@ -23,6 +23,7 @@ out-of-bounds read.
 - `mattel/` — Mattel: Intellivision Intellicart ROM images (`intellivision`).
 - `msx/` — MSX: cartridge ROM headers (`cartridge`).
 - `nec/` — NEC: PC Engine HuCard images (`hucard`).
+- `philips/` — CD-i: volume descriptors and directory records (`cdi`).
 - `pokemini/` — Pokémon Mini: cartridge headers (`cartridge`).
 - `sega/` — Sega: Mega Drive and 32X cartridge headers (`megadrive`), Dreamcast GDI
 track lists (`gdi`) and IP.BIN bootstrap headers (`ipbin`).
