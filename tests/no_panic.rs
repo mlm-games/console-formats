@@ -18,6 +18,7 @@ use console_formats::n64::{
     tex,
 };
 use console_formats::nec::hucard::Rom as HuCard;
+use console_formats::pokemini::cartridge::Cartridge as PokemonMiniCartridge;
 use console_formats::sega::megadrive::Header as MegaDriveHeader;
 use console_formats::snk::ngp::Header as NgpHeader;
 use console_formats::sony::param_sfo::ParamSfo;
@@ -109,6 +110,7 @@ fn feed(data: &[u8]) {
     let _ = HuCard::parse(data);
     let _ = Intellicart::parse(data);
     let _ = MegaDriveHeader::parse(data);
+    let _ = PokemonMiniCartridge::parse(data);
     let _ = DiscHeader::parse(data);
     let _ = PartitionTable::parse(data);
     let _ = Fst::parse(data);
